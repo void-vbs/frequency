@@ -7,7 +7,6 @@ mod settings;
 mod sound;
 mod system;
 mod tray;
-mod voices;
 
 use app::{App, AppState, Failure, Pairing};
 use std::sync::Arc;
@@ -87,21 +86,6 @@ fn read_recording(app: Shared) -> Result<tauri::ipc::Response, Failure> {
 }
 
 #[tauri::command(async)]
-fn download_voices(app: Shared) -> Result<(), Failure> {
-    app.download_voices()
-}
-
-#[tauri::command]
-fn cancel_voices(app: Shared) {
-    app.cancel_voices();
-}
-
-#[tauri::command(async)]
-fn remove_voices(app: Shared) -> Result<(), Failure> {
-    app.remove_voices()
-}
-
-#[tauri::command(async)]
 fn open_recordings(app: Shared) -> Result<(), Failure> {
     app.open_recordings()
 }
@@ -138,9 +122,6 @@ fn main() {
             start_recording,
             stop_recording,
             read_recording,
-            download_voices,
-            cancel_voices,
-            remove_voices,
             open_recordings,
             open_url,
         ])

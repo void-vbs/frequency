@@ -4,7 +4,7 @@
 use super::deep::Deep;
 use super::from_db;
 use super::polish::Polish;
-use super::voice::{Neural, Voice, VoiceSettings};
+use super::voice::{Voice, VoiceSettings};
 use crate::{FRAME, SAMPLE_RATE};
 use nnnoiseless::DenoiseState;
 
@@ -69,19 +69,6 @@ impl Chain {
 
     pub fn set_voice(&mut self, settings: VoiceSettings) {
         self.voice.set(settings);
-    }
-
-    pub fn set_neural(&mut self, neural: Option<Box<Neural>>) {
-        self.voice.set_neural(neural);
-    }
-
-    pub fn voice_too_slow(&self) -> bool {
-        self.voice.too_slow()
-    }
-
-    /// Part of one core that the neural voice uses.
-    pub fn voice_load(&self) -> f32 {
-        self.voice.load()
     }
 
     /// Milliseconds that the noise suppression and the voice add.

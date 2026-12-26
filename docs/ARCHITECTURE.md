@@ -81,28 +81,6 @@ the device's callback, and everything it needs is allocated at the start.
 `cargo run --release --example render-voices -- in.wav folder` renders a 48 kHz
 recording with every voice and prints level and cost.
 
-#### Neural voices
-
-The `ai_` voices come from a Rust port of [Beatrice 2](https://huggingface.co/fierce-cats/beatrice-trainer)
-(MIT), in `voice/neural`. Three small networks (9.4 million parameters) run each
-10 ms: one for what is said, one for the pitch, and a vocoder that says it with
-another voice. They work on what was said and not on a language.
-
-- They run on the processor, in the audio thread, and need AVX2, FMA and F16C.
-  On an i3-10105F a step takes 2 ms, a fifth of one core. They add 40 ms.
-- `Neural` holds the networks and all their memory. The app creates it when one of
-  these voices is chosen and hands it to the audio thread.
-- When a step takes more than half of its time on average, the natural voice
-  comes back and `ai.too_slow` is true until another voice is chosen.
-- The voices are averages of six or more speakers of LibriTTS-R (CC BY 4.0). There
-  is no way to imitate a person, and none will be added.
-- The weights, 20 MB, are not in the installer. `scripts/build-voices.py` makes them
-  from the official checkpoints, and the app downloads them when asked, from the
-  release `voices-1` of this repository. Size and SHA-256 are fixed in
-  `desktop/src-tauri/src/voices.rs`.
-
-To compare the port with the original implementation see `voice/neural/tests.rs`.
-
 ## Protocol v1 (UDP, default port 47800)
 
 All traffic uses one UDP port. Integers are little endian.
@@ -178,9 +156,6 @@ key and excludes it from backups. Never log keys, tokens or audio.
 | `rename_cable_mic {original}` | `AppState`; `false` shows the microphone as "Frequency", `true` restores its name. Asks for elevation |
 | `start_recording` / `stop_recording` | nothing / path of a WAV file |
 | `read_recording` | bytes of the last finished recording, to play it |
-| `download_voices` | nothing; returns when the AI voices are here |
-| `cancel_voices` | nothing; `download_voices` rejects |
-| `remove_voices` | nothing; an AI voice in use changes to `natural` |
 | `open_recordings` | nothing |
 | `open_url {url}` | nothing; only VB-CABLE's site and GitHub |
 
@@ -190,8 +165,7 @@ PC has no local network),
 `cable_cancelled`, `cable_failed`, `cable_restart_needed`, `cable_mic_missing`,
 `cable_name_failed`, `not_connected`,
 `already_recording`, `not_recording`, `recording_failed`, `no_recording`,
-`recording_too_long`, `download_failed`, `download_damaged`,
-`download_cancelled`, `already_downloading`, `url_not_allowed`,
+`recording_too_long`, `url_not_allowed`,
 `open_failed`, `internal`. `install_cable` returns when the device exists.
 
 Events: `state` (`AppState`, on
@@ -210,18 +184,12 @@ type AppState = {
   cable_installed: boolean
   cable_mic: null | { name: string, renamed: boolean } // as other programs show it; null = no such device
   stats: null | { latency_ms: number, loss_pct: number, jitter_ms: number }
-  ai: {                        // the voices of the neural network
-    status: "missing" | "downloading" | "ready" | "unsupported"
-    progress: number           // percent while downloading
-    too_slow: boolean          // the PC cannot keep up, the natural voice is heard
-  }
   settings: {
     gain_db: number            // -20..20, default 0
     noise_suppression: boolean // default true
     studio: boolean            // default true; a file without it is from 0.2 and loses its gain_db
     voice: "natural" | "deep" | "high" | "feminine" | "anime" | "squirrel" | "giant"
       | "monster" | "robot" | "alien" | "radio" | "telephone" | "cave"
-      | "ai_girl" | "ai_anime" | "ai_boy" | "ai_narrator"  // natural until downloaded
     voice_pitch: number        // -12..12 semitones on top of the voice's own, default 0
     voice_formant: number      // -6..6 semitones, default 0
     voice_intensity: number    // 0..100 percent, default 100

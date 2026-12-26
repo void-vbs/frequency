@@ -6,7 +6,6 @@ import { CABLE_URL, REPO_URL } from '../links.js';
 
 const PROJECTS = [
   ['Tauri', 'MIT / Apache-2.0'], ['snow', 'MIT / Apache-2.0'], ['cpal', 'Apache-2.0'],
-  ['Beatrice 2', 'MIT'], ['LibriTTS-R', 'CC BY 4.0'],
   ['DeepFilterNet', 'MIT / Apache-2.0'], ['nnnoiseless / RNNoise', 'BSD-3-Clause'], ['Archivo', 'SIL OFL 1.1'],
 ];
 

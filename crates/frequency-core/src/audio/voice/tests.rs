@@ -234,14 +234,6 @@ fn silence_stays_silent() {
 }
 
 #[test]
-fn neural_voices_without_their_file_are_the_natural_one() {
-    let input = vowel(|_| 120.0, [700.0, 1200.0, 2600.0], 0.5);
-    for preset in Preset::AI {
-        assert_eq!(change(&input, settings(preset)), input);
-    }
-}
-
-#[test]
 fn nothing_breaks_it() {
     let mut noise = Noise::default();
     for preset in Preset::ALL {

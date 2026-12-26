@@ -4,13 +4,11 @@
 //! the new one together for a moment and fades between them.
 
 pub(crate) mod effects;
-mod neural;
 mod shift;
 
 use serde::{Deserialize, Serialize};
 
 use effects::{Biquad, Envelope, Loop, Noise, Oscillator, Room, ease, saturate};
-pub use neural::{ModelError, Neural, supported as neural_supported};
 use shift::{Shift, Shifter};
 
 /// Samples the fade between two voices takes, 20 ms.
@@ -34,24 +32,9 @@ pub enum Preset {
     Radio,
     Telephone,
     Cave,
-    /// These need [`Neural`]. Without it they sound like the natural voice.
-    #[serde(rename = "ai_girl")]
-    AiGirl,
-    #[serde(rename = "ai_anime")]
-    AiAnime,
-    #[serde(rename = "ai_boy")]
-    AiBoy,
-    #[serde(rename = "ai_narrator")]
-    AiNarrator,
 }
 
 impl Preset {
-    pub fn is_neural(self) -> bool {
-        Self::AI.contains(&self)
-    }
-
-    pub const AI: [Self; 4] = [Self::AiGirl, Self::AiAnime, Self::AiBoy, Self::AiNarrator];
-    /// Those that need nothing else.
     pub const ALL: [Self; 13] = [
         Self::Natural,
         Self::Deep,
@@ -141,7 +124,7 @@ const PLAIN: Design = Design {
 impl Design {
     fn of(preset: Preset) -> Self {
         match preset {
-            Preset::Natural | Preset::AiGirl | Preset::AiAnime | Preset::AiBoy | Preset::AiNarrator => PLAIN,
+            Preset::Natural => PLAIN,
             Preset::Deep => Self { pitch: -4.0, formant: -2.0, bass_db: 3.0, ..PLAIN },
             Preset::High => Self { pitch: 4.0, formant: 1.5, ..PLAIN },
             Preset::Feminine => Self { target: 205.0, melody: 1.1, bass_db: -3.0, treble_db: 2.0, ..PLAIN },
@@ -336,14 +319,10 @@ impl Engine {
 enum Source {
     Untouched,
     Engine(usize),
-    Neural,
 }
 
 pub struct Voice {
     wanted: VoiceSettings,
-    neural: Option<Box<Neural>>,
-    /// It could not keep up, so it stays off until another voice is chosen.
-    slow: bool,
     engines: [Engine; 2],
     /// What is heard, and what it is changing to.
     from: Source,
@@ -357,8 +336,6 @@ impl Default for Voice {
     fn default() -> Self {
         Self {
             wanted: VoiceSettings::default(),
-            neural: None,
-            slow: false,
             engines: [Engine::new(), Engine::new()],
             from: Source::Untouched,
             to: Source::Untouched,
@@ -370,9 +347,6 @@ impl Default for Voice {
 
 impl Voice {
     pub fn set(&mut self, settings: VoiceSettings) {
-        if settings.preset != self.wanted.preset {
-            self.slow = false;
-        }
         let tidy = |v: f32, low: f32, high: f32, or: f32| if v.is_finite() { v.clamp(low, high) } else { or };
         self.wanted = VoiceSettings {
             preset: settings.preset,
@@ -382,56 +356,23 @@ impl Voice {
         };
     }
 
-    /// Gives or takes away the voices of the neural network.
-    pub fn set_neural(&mut self, neural: Option<Box<Neural>>) {
-        for source in [&mut self.from, &mut self.to] {
-            if *source == Source::Neural {
-                *source = Source::Untouched;
-            }
-        }
-        self.slow = false;
-        self.neural = neural;
-    }
-
-    /// Whether the chosen voice is off because this PC could not keep up.
-    pub fn too_slow(&self) -> bool {
-        self.slow
-    }
-
-    /// Part of one core that the neural network uses.
-    pub fn load(&self) -> f32 {
-        if self.to == Source::Neural { self.neural.as_ref().map_or(0.0, |n| n.load()) } else { 0.0 }
-    }
-
     /// Samples of delay that the current voice adds.
     pub fn delay(&self) -> usize {
         match self.to {
             Source::Untouched => 0,
             Source::Engine(i) => self.engines[i].delay(),
-            Source::Neural => neural::DELAY,
         }
     }
 
     fn update(&mut self) {
-        if self.to == Source::Neural && self.neural.as_ref().is_some_and(|n| n.too_slow()) {
-            self.slow = true;
-        }
-        let by_network = self.wanted.preset.is_neural();
-        let off = self.wanted.preset == Preset::Natural || by_network && (self.slow || self.neural.is_none());
+        let off = self.wanted.preset == Preset::Natural;
         let fits = match self.to {
             Source::Untouched => off,
-            Source::Engine(i) => !off && !by_network && self.engines[i].fits(&self.wanted),
-            Source::Neural => !off && by_network,
+            Source::Engine(i) => !off && self.engines[i].fits(&self.wanted),
         };
         if fits {
-            match self.to {
-                Source::Untouched => {}
-                Source::Engine(i) => self.engines[i].settings = self.wanted,
-                Source::Neural => {
-                    if let Some(neural) = &mut self.neural {
-                        neural.set(&self.wanted);
-                    }
-                }
+            if let Source::Engine(i) = self.to {
+                self.engines[i].settings = self.wanted;
             }
         } else if self.from == self.to {
             // During a change, the next one waits.
@@ -439,11 +380,6 @@ impl Voice {
             self.warm_up = 0;
             self.to = if off {
                 Source::Untouched
-            } else if let Some(neural) = self.neural.as_mut().filter(|_| by_network) {
-                neural.reset();
-                neural.set(&self.wanted);
-                self.warm_up = neural::DELAY + 4800;
-                Source::Neural
             } else {
                 let free = usize::from(self.from == Source::Engine(0));
                 self.engines[free].start(self.wanted);
@@ -457,7 +393,6 @@ impl Voice {
         match source {
             Source::Untouched => input,
             Source::Engine(i) => self.engines[i].process(input),
-            Source::Neural => self.neural.as_mut().map_or(input, |n| n.process(input)),
         }
     }
 

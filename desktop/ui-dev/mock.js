@@ -1,5 +1,5 @@
 // Fake window.__TAURI__ for working on the interface in a browser.
-// ?state=<name>&theme=light|dark&lang=es|en&view=settings|voices&voice=robot&ai=ready|missing|downloading|unsupported&slow&freeze=1&renamed=1&rename=<error code>
+// ?state=<name>&theme=light|dark&lang=es|en&view=settings|voices&voice=robot&freeze=1&renamed=1&rename=<error code>
 (() => {
   if (window.__TAURI__ || !['localhost', '127.0.0.1'].includes(location.hostname)) return;
   const q = new URLSearchParams(location.search);
@@ -13,7 +13,6 @@
   const state = {
     status: 'connected', error: null, version: '0.3.0', pc_name: 'ESCRITORIO', phone, muted: false, recording: false,
     cable_installed: true, cable_mic: micNamed(q.has('renamed')), stats: { latency_ms: 58, loss_pct: 0.1, jitter_ms: 4.2 },
-    ai: { status: q.get('ai') ?? 'ready', progress: 42, too_slow: q.has('slow') },
     settings: {
       gain_db: 0, noise_suppression: true, studio: true, voice: q.get('voice') ?? 'natural', voice_pitch: Number(q.get('pitch') ?? 0), voice_formant: 0,
       voice_intensity: 100, buffer: 'balanced', output_device: null, autostart: false,
@@ -51,7 +50,6 @@
   };
   Object.assign(state, presets[name] ?? {});
 
-  const isAi = (voice) => voice.startsWith('ai_');
   const listeners = {};
   const emit = (event, payload) => (listeners[event] ?? []).forEach((f) => f({ event, payload }));
   const push = (patch) => { Object.assign(state, patch); emit('state', structuredClone(state)); };
@@ -96,19 +94,6 @@
       wav.setUint16(20, 1, true); wav.setUint16(22, 1, true); wav.setUint32(24, 8000, true); wav.setUint32(28, 16000, true);
       wav.setUint16(32, 2, true); wav.setUint16(34, 16, true); word(36, 'data'); wav.setUint32(40, 16000, true);
       return wav.buffer;
-    },
-    download_voices: async () => {
-      for (let progress = 0; progress <= 100; progress += 4) {
-        push({ ai: { status: 'downloading', progress, too_slow: false } });
-        await wait(120);
-        if (state.ai.status !== 'downloading') throw 'download_cancelled';
-      }
-      push({ ai: { status: 'ready', progress: 0, too_slow: false } });
-    },
-    cancel_voices: () => push({ ai: { status: 'missing', progress: 0, too_slow: false } }),
-    remove_voices: () => {
-      state.settings = { ...state.settings, voice: isAi(state.settings.voice) ? 'natural' : state.settings.voice };
-      push({ ai: { status: 'missing', progress: 0, too_slow: false } });
     },
     open_recordings: () => {},
     open_url: ({ url }) => { console.log('open_url', url); },

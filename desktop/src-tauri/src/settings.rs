@@ -133,16 +133,18 @@ pub struct Store {
 impl Store {
     pub fn new(folder: PathBuf) -> io::Result<Self> {
         std::fs::create_dir_all(&folder)?;
+        // Voices that version 0.2 downloaded, 20 MB that nothing uses now.
+        let _ = std::fs::remove_file(folder.join("frequency-voices-1.safetensors"));
         Ok(Self { folder })
     }
 
-    pub fn folder(&self) -> &Path {
-        &self.folder
-    }
-
     pub fn settings(&self) -> Settings {
-        let Some(saved) = self.read::<Value>("settings.json") else { return Settings::default() };
+        let Some(mut saved) = self.read::<Value>("settings.json") else { return Settings::default() };
         let before_studio = saved.get("studio").is_none();
+        // Version 0.2 had voices that are gone.
+        if saved["voice"].as_str().is_some_and(|voice| voice.starts_with("ai_")) {
+            saved["voice"] = "natural".into();
+        }
         let mut settings: Settings = serde_json::from_value(saved).unwrap_or_default();
         if before_studio {
             // That gain made up for a quiet phone, which `studio` now does better.
@@ -241,7 +243,7 @@ mod tests {
         let new =
             base.patched(&json!({"voice": "robot", "voice_pitch": -99, "voice_intensity": 50})).unwrap();
         assert_eq!((new.voice, new.voice_pitch, new.voice_intensity), (Preset::Robot, -12.0, 50.0));
-        assert_eq!(base.patched(&json!({"voice": "ai_girl"})).unwrap().voice, Preset::AiGirl);
+        assert_eq!(base.patched(&json!({"voice": "ai_girl"})), None);
         assert_eq!(base.patched(&json!({"voice": "somebody"})), None);
         for bad in
             [json!({"nope": 1}), json!({"buffer": "huge"}), json!({"gain_db": "x"}), json!([]), json!(null)]
@@ -276,7 +278,8 @@ mod tests {
         store.save_phones(&phones).unwrap();
         assert_eq!(store.phones(), phones);
 
-        std::fs::write(folder.join("settings.json"), r#"{"gain_db": 10, "lang": "es"}"#).unwrap();
+        std::fs::write(folder.join("settings.json"), r#"{"gain_db": 10, "lang": "es", "voice": "ai_girl"}"#)
+            .unwrap();
         assert_eq!(store.settings(), Settings { lang: Lang::Es, ..Settings::default() }, "from version 0.2");
         std::fs::write(folder.join("settings.json"), "{broken").unwrap();
         assert_eq!(store.settings(), Settings::default());

@@ -7,7 +7,7 @@ use crate::audio::jitter::{BufferMode, Playout, Stats};
 use crate::audio::output::{self, OutputFeed, OutputQueue};
 use crate::audio::recorder::Recorder;
 use crate::audio::resample::RateConverter;
-use crate::audio::voice::{Neural, VoiceSettings};
+use crate::audio::voice::VoiceSettings;
 use crate::crypto::{Identity, PublicKey, Responder, Session, random};
 use crate::pairing::{PairingUri, TOKEN_LIFETIME, TokenStore, device_id};
 use crate::protocol::{
@@ -98,8 +98,6 @@ pub struct Snapshot {
     pub muted: bool,
     pub stats: Option<Stats>,
     pub latency_ms: f32,
-    /// The chosen voice is off because this PC could not keep up with it.
-    pub voice_too_slow: bool,
     pub levels: Levels,
 }
 
@@ -168,7 +166,6 @@ struct AudioReport {
     stats: Stats,
     device_ms: f32,
     added_ms: f32,
-    voice_too_slow: bool,
     underruns: u32,
 }
 
@@ -187,7 +184,6 @@ enum AudioMessage {
     #[cfg(feature = "deep")]
     Deep(Box<Deep>),
     Voice(VoiceSettings),
-    Neural(Option<Box<Neural>>),
     Muted(bool),
     Output(Option<OutputQueue>),
     Record(Recorder),
@@ -345,11 +341,6 @@ impl Receiver {
         self.shared.tell_audio(AudioMessage::Studio(on));
     }
 
-    /// Voices that need a neural network, once their file is read.
-    pub fn set_neural(&self, neural: Option<Box<Neural>>) {
-        self.shared.tell_audio(AudioMessage::Neural(neural));
-    }
-
     pub fn set_voice(&self, settings: VoiceSettings) {
         self.shared.tell_audio(AudioMessage::Voice(settings));
     }
@@ -404,7 +395,6 @@ impl Receiver {
             muted: state.muted,
             stats: connected.then_some(report.stats),
             // Frame being filled, trip, buffer, voice changer and the device's own block.
-            voice_too_slow: report.voice_too_slow,
             latency_ms: 10.0 + rtt / 2.0 + report.stats.buffered_ms + report.added_ms + report.device_ms,
             levels: report.levels,
         }
@@ -741,7 +731,6 @@ fn process_audio(shared: &Shared, messages: &mpsc::Receiver<AudioMessage>) {
                 Ok(AudioMessage::Deep(deep)) => chain.set_deep(deep),
                 Ok(AudioMessage::Studio(on)) => chain.set_studio(on),
                 Ok(AudioMessage::Voice(settings)) => chain.set_voice(settings),
-                Ok(AudioMessage::Neural(neural)) => chain.set_neural(neural),
                 Ok(AudioMessage::Muted(muted)) => chain.set_muted(muted),
                 Ok(AudioMessage::Output(new)) => {
                     converter = new.as_ref().and_then(|q| RateConverter::new(SAMPLE_RATE, q.rate));
@@ -797,7 +786,6 @@ fn process_audio(shared: &Shared, messages: &mpsc::Receiver<AudioMessage>) {
             report.stats = playout.stats();
             report.device_ms = queue.as_ref().map_or(0.0, OutputQueue::block_ms);
             report.added_ms = chain.delay_ms();
-            report.voice_too_slow = chain.voice_too_slow();
             report.underruns = queue.as_ref().map_or(0, OutputQueue::underruns);
         }
         // Rust uses high-resolution timers here, unlike waiting on a channel.

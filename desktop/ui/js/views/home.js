@@ -3,7 +3,7 @@ import { button, choice, toggle } from '../controls.js';
 import { figure, h, icon, setIcon, show, text } from '../dom.js';
 import { number, percent, t } from '../i18n.js';
 import { CABLE_URL, ISSUES_URL } from '../links.js';
-import { aiFails, voiceOf } from '../voices.js';
+import { voiceOf } from '../voices.js';
 import { Dial } from '../wave.js';
 import { Recorder } from './recorder.js';
 
@@ -367,9 +367,8 @@ export class HomeView {
       const voice = voiceOf(state.settings);
       setIcon(this.voiceIcon, voice.icon);
       text(this.voiceName, t(`voice.${voice.id}`));
-      const fails = aiFails(state);
-      text(this.voiceHelp, t(fails ? 'voices.label_fails' : 'voices.label'));
-      this.el.classList.toggle('has-voice', voice.id !== 'natural' && !fails);
+      text(this.voiceHelp, t('voices.label'));
+      this.el.classList.toggle('has-voice', voice.id !== 'natural');
       this.noise.set(state.settings.noise_suppression);
       this.studio.set(state.settings.studio);
       this.updateQuality(state.stats);

@@ -6,7 +6,7 @@
 
 [English below](#english)
 
-> **Versión 0.3.0, prototipo.** La versión anterior se probó con un teléfono real y Discord, en una sola PC. Si algo falla, cuéntalo en [Issues](../../issues).
+> **Versión 0.3.0, prototipo.** Probada con un teléfono y una tableta reales, en una sola PC. Si algo falla, cuéntalo en [Issues](../../issues).
 
 ## Instalación rápida
 
@@ -57,9 +57,9 @@ El instalador le pone ese nombre. Si todavía aparece como **CABLE Output**, es 
 - Corrección de la diferencia entre los relojes del teléfono y la PC, para evitar cortes con el tiempo.
 - Supresión de ruido con una red neuronal (DeepFilterNet3), que quita también el teclado. Se procesa en tu PC.
 - Sonido de estudio: iguala tu volumen, quita graves molestos y da claridad.
-- Cambiador de voz con doce efectos y, si las descargas, cuatro voces con IA en español e inglés. Se procesa en tu PC y no usa la tarjeta gráfica.
+- Cambiador de voz con doce efectos. Se procesa en tu PC.
 - El audio va cifrado con el protocolo [Noise](https://noiseprotocol.org/), y solo se conectan los teléfonos que vinculaste con el QR.
-- Todo ocurre en tu red local. No hay servidores, cuentas, anuncios ni telemetría. Solo se conecta a internet, a GitHub, si pides descargar las voces con IA.
+- Todo ocurre en tu red local. No hay servidores, cuentas, anuncios ni telemetría.
 
 ## Compilar
 
@@ -77,9 +77,7 @@ El diseño técnico está en [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) y la
 
 Frequency usa la [licencia MIT](LICENSE).
 
-El instalador incluye **[VB-CABLE](https://www.vb-cable.com)**, de VB-Audio Software. VB-CABLE es *donationware* y todas las contribuciones son bienvenidas. No forma parte del código de Frequency ni de su licencia, y su nombre sigue visible entre paréntesis en el micrófono. Para usarlo en empresas o instituciones, consulta [sus condiciones](https://vb-audio.com/Services/licensing.htm).
-
-Las voces con IA usan [Beatrice 2](https://huggingface.co/fierce-cats/beatrice-trainer) (MIT). Son mezclas de muchos hablantes de [LibriTTS-R](https://www.openslr.org/141/) (CC BY 4.0), así que no imitan a nadie. No las uses para engañar a otras personas.
+El instalador incluye **[VB-CABLE](https://www.vb-cable.com)**, de VB-Audio Software. VB-CABLE es *donationware* y todas las contribuciones son bienvenidas. No forma parte del código de Frequency ni de su licencia, y su nombre sigue visible en el micrófono. Para usarlo en empresas o instituciones, consulta [sus condiciones](https://vb-audio.com/Services/licensing.htm).
 
 La tipografía es Archivo, con licencia [OFL](design/fonts/OFL.txt).
 
@@ -100,6 +98,6 @@ You need 64-bit Windows 10 or 11, a phone with Android 8 or later, and both on t
 
 Audio is uncompressed (48 kHz, 16-bit, mono) and encrypted with the [Noise](https://noiseprotocol.org/) protocol. It never leaves your local network.
 
-It also has a voice changer: twelve effects, and four optional AI voices for Spanish and English that run on your PC without a graphics card. They use [Beatrice 2](https://huggingface.co/fierce-cats/beatrice-trainer) (MIT) and are blends of many speakers from [LibriTTS-R](https://www.openslr.org/141/) (CC BY 4.0), so they imitate nobody. Do not use them to deceive people.
+It also removes background noise, typing included, evens your volume and has a voice changer with twelve effects.
 
 Frequency is under the [MIT license](LICENSE). The installer includes **[VB-CABLE](https://www.vb-cable.com)** by VB-Audio Software. VB-CABLE is donationware, all participations are welcome, and it has [its own terms](https://vb-audio.com/Services/licensing.htm).
