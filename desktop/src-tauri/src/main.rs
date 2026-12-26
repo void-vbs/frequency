@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+mod cable;
 mod settings;
 mod sound;
 mod system;
@@ -64,6 +65,12 @@ fn install_cable(app: Shared) -> Result<(), Failure> {
 }
 
 #[tauri::command(async)]
+fn rename_cable_mic(app: Shared, original: bool) -> Result<AppState, Failure> {
+    app.rename_cable_mic(original)?;
+    Ok(app.state())
+}
+
+#[tauri::command(async)]
 fn start_recording(app: Shared) -> Result<(), Failure> {
     app.start_recording()
 }
@@ -87,6 +94,10 @@ fn open_url(url: &str) -> Result<(), Failure> {
 }
 
 fn main() {
+    // For the installer and the button in Settings, as administrator.
+    if let Some(task) = cable::Task::from_arguments(std::env::args()) {
+        std::process::exit(cable::run(task) as i32);
+    }
     system::forbid_throttling();
     let result = tauri::Builder::default()
         // First, so that a second copy ends before it touches anything.
@@ -102,6 +113,7 @@ fn main() {
             forget_phone,
             refresh_devices,
             install_cable,
+            rename_cable_mic,
             start_recording,
             stop_recording,
             open_recordings,

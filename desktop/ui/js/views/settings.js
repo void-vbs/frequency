@@ -25,6 +25,10 @@ export class SettingsView {
       onclick: async () => { const [ok, next] = await app.run(() => api.refreshDevices()); if (ok) app.receive(next); },
     }, icon('refresh'));
 
+    this.micName = h('p', { class: 'help' });
+    this.micHelp = h('p', { class: 'help', id: 'mic-help' });
+    this.micButton = button({ label: '', 'aria-describedby': 'mic-help', onclick: () => this.renameMic() });
+
     this.buffer = choice({
       label: t('set.buffer'), onchange: save('buffer'),
       options: ['low', 'balanced', 'stable'].map((value) => ({ value, label: t(`set.buffer.${value}`), help: t(`set.buffer.${value}_help`) })),
@@ -53,6 +57,8 @@ export class SettingsView {
       section('audio',
         h('div', { class: 'field' }, h('label', { for: 'output', class: 'row-label' }, t('set.output')),
           h('div', { class: 'field-line' }, h('div', { class: 'select-box' }, this.output, icon('chevron')), refresh), this.outputHelp),
+        h('div', { class: 'row' },
+          h('div', { class: 'row-text' }, h('p', { class: 'row-label' }, t('set.mic')), this.micName, this.micHelp), this.micButton),
         this.buffer.el),
       section('phones', this.phones,
         h('div', { class: 'actions' }, button({ label: t('phone.pair_other'), iconName: 'qr', onclick: () => app.go('pair') }))),
@@ -87,6 +93,27 @@ export class SettingsView {
     text(this.outputHelp, t(device && !device.is_cable ? 'set.feedback_warn' : 'set.output_help'));
   }
 
+  updateMic({ cable_mic: mic }) {
+    text(this.micName, mic?.name ?? t('set.mic_missing'));
+    text(this.micHelp, t(mic?.renamed ? 'set.mic_renamed_help' : 'set.mic_help'));
+    text(this.micButton.querySelector('span'), t(mic?.renamed ? 'set.mic_restore' : 'set.mic_rename'));
+    show(this.micHelp, Boolean(mic));
+    show(this.micButton, Boolean(mic));
+    this.micButton.disabled = Boolean(this.micBusy);
+  }
+
+  async renameMic() {
+    if (this.micBusy) return;
+    this.micBusy = true;
+    this.micButton.disabled = true;
+    const [ok, next] = await this.app.run(() => api.renameCableMic(this.app.state.cable_mic.renamed),
+      (code) => ({ cable_cancelled: 'no_cable.cancelled', cable_mic_missing: 'fail.mic_missing' }[code] ?? 'fail.mic_name'));
+    this.micBusy = false;
+    this.app.receive(ok ? next : await api.getState());
+    if (ok) toast(t('set.mic_done', { name: next.cable_mic?.name ?? '' }));
+    this.micButton.focus();
+  }
+
   updatePhones(state) {
     const live = state.status === 'connected' ? state.phone?.id : null;
     const key = JSON.stringify([state.paired, live]);
@@ -118,6 +145,7 @@ export class SettingsView {
   update(state) {
     const { settings } = state;
     this.updateOutput(state);
+    this.updateMic(state);
     this.buffer.set(settings.buffer);
     this.autostart.set(settings.autostart);
     this.tray.set(settings.close_to_tray);

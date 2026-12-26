@@ -30,7 +30,8 @@ App id: `io.github.frequencymic` (Tauri identifier and Android package).
    limiter at -1 dBFS. With gain at 0, suppression off and equal clocks, what
    comes out is bit for bit what the phone sent, below the limiter's ceiling.
 4. WASAPI shared output (`cpal`) to the chosen device, by default the one whose
-   name contains `CABLE Input`. Other programs record from `CABLE Output`.
+   name contains `CABLE Input`. Other programs record from
+   `CABLE Output`, which can be shown as `Frequency` (see "Microphone name").
 
 Never play to the speakers by default: with no cable found, the state is
 `no_cable` and nothing is played until the user picks a device.
@@ -115,6 +116,7 @@ key and excludes it from backups. Never log keys, tokens or audio.
 | `forget_phone {id}` | nothing |
 | `refresh_devices` | `AppState` |
 | `install_cable` | nothing; runs the bundled VB-CABLE setup |
+| `rename_cable_mic {original}` | `AppState`; `false` shows the microphone as "Frequency", `true` restores its name. Asks for elevation |
 | `start_recording` / `stop_recording` | nothing / path of a WAV file |
 | `open_recordings` | nothing |
 | `open_url {url}` | nothing; only VB-CABLE's site and GitHub |
@@ -122,7 +124,8 @@ key and excludes it from backups. Never log keys, tokens or audio.
 Commands reject with a string error code: `pairing_unavailable` (also when the
 PC has no local network),
 `phone_not_found`, `bad_settings`, `save_failed`, `cable_not_bundled`,
-`cable_cancelled`, `cable_failed`, `cable_restart_needed`, `not_connected`,
+`cable_cancelled`, `cable_failed`, `cable_restart_needed`, `cable_mic_missing`,
+`cable_name_failed`, `not_connected`,
 `already_recording`, `not_recording`, `recording_failed`, `url_not_allowed`,
 `open_failed`, `internal`. `install_cable` returns when the device exists.
 
@@ -140,6 +143,7 @@ type AppState = {
   muted: boolean
   recording: boolean
   cable_installed: boolean
+  cable_mic: null | { name: string, renamed: boolean } // as other programs show it; null = no such device
   stats: null | { latency_ms: number, loss_pct: number, jitter_ms: number }
   settings: {
     gain_db: number            // -20..20, default 0
@@ -217,6 +221,34 @@ asks and installs it only when missing, adds a firewall rule for the app (UDP
 47800, local subnet, private networks only), and offers a restart. It credits VB-CABLE as VB-Audio donationware
 (www.vb-cable.com), as does the About screen. Uninstalling Frequency leaves
 VB-CABLE in place, because other programs may use it.
+
+### Microphone name
+
+VB-CABLE's recording device can read "Frequency (VB-Audio Virtual Cable)"
+instead of "CABLE Output (VB-Audio Virtual Cable)". Only the endpoint's own
+description changes (`PKEY_Device_DeviceDesc`), as the Sound control panel does
+by hand. The part in brackets and VB-Audio's files stay, so that VB-CABLE can be
+identified, and `CABLE Input` is left alone because the app finds it by name.
+
+- It is written with `IMMDevice::OpenPropertyStore(STGM_READWRITE)`, which
+  Windows allows to administrators. No registry permissions are touched.
+  Microsoft documents that access but also advises clients not to set these
+  properties, and offers no other API, so the result is read back every time.
+- The app's own exe does it, elevated and without a window:
+  `--microphone-name=frequency`, `original` or `uninstall`. Exit codes: 0 done,
+  1 failed, 2 no such device.
+- The device is recognised by the driver's adapter name, `VB-Audio Virtual
+  Cable`, and its hardware id, `VBAudioVACWDM`, when Windows gives it. Never by
+  the description, which anybody can change.
+- The installer does it only right after installing VB-CABLE itself. The device
+  may not exist until the restart, so Settings has a button for it and for the
+  way back. With a VB-CABLE that was already there, only the button does it.
+- The previous name is kept in `HKLM\SOFTWARE\io.github.frequencymic\OriginalNames`,
+  by endpoint id. Uninstalling restores it, unless somebody has changed the name
+  since then. Installing a new version by first removing the old one also
+  restores it, and then the button is needed again.
+- The endpoint id does not change, so programs that remember the device by id
+  keep it. Those that remember it by name need to have it chosen again.
 
 VB-Audio's licensing page (vb-audio.com/Services/licensing.htm) allows embedding
 the package in an installer, silently too, when its origin and donationware

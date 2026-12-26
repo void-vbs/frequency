@@ -1,5 +1,5 @@
 // Fake window.__TAURI__ for working on the interface in a browser.
-// ?state=<name>&theme=light|dark&lang=es|en&view=settings&freeze=1
+// ?state=<name>&theme=light|dark&lang=es|en&view=settings&freeze=1&renamed=1&rename=<error code>
 (() => {
   if (window.__TAURI__ || !['localhost', '127.0.0.1'].includes(location.hostname)) return;
   const q = new URLSearchParams(location.search);
@@ -8,10 +8,11 @@
   const phone = { id: 'a1', name: 'Pixel 8', battery: 82 };
   const cable = { id: 'cable', name: 'CABLE Input (VB-Audio Virtual Cable)', is_cable: true };
   const speakers = { id: 'spk', name: 'Altavoces (Realtek High Definition Audio)', is_cable: false };
+  const micNamed = (renamed) => ({ name: `${renamed ? 'Frequency' : 'CABLE Output'} (VB-Audio Virtual Cable)`, renamed });
   const now = Math.floor(Date.now() / 1000);
   const state = {
     status: 'connected', error: null, version: '0.1.0', pc_name: 'ESCRITORIO', phone, muted: false, recording: false,
-    cable_installed: true, stats: { latency_ms: 58, loss_pct: 0.1, jitter_ms: 4.2 },
+    cable_installed: true, cable_mic: micNamed(q.has('renamed')), stats: { latency_ms: 58, loss_pct: 0.1, jitter_ms: 4.2 },
     settings: {
       gain_db: 0, noise_suppression: false, buffer: 'balanced', output_device: null, autostart: false,
       close_to_tray: true, theme: q.get('theme') ?? 'system', lang: q.get('lang') ?? 'auto',
@@ -40,7 +41,7 @@
     waiting: { ...off, status: 'waiting' },
     connecting: { ...off, status: 'connecting' },
     reconnecting: {},
-    no_cable: { ...off, status: 'no_cable', cable_installed: false, output_devices: [speakers] },
+    no_cable: { ...off, status: 'no_cable', cable_installed: false, cable_mic: null, output_devices: [speakers] },
     port_in_use: { ...off, status: 'error', error: 'port_in_use' },
     device_lost: { ...off, status: 'error', error: 'device_lost', settings: { ...state.settings, output_device: 'gone' } },
     audio_failed: { ...off, status: 'error', error: 'audio_failed' },
@@ -75,7 +76,13 @@
     disconnect: () => push({ ...off, status: 'waiting' }),
     forget_phone: ({ id }) => push({ paired: state.paired.filter((p) => p.id !== id) }),
     refresh_devices: async () => { await wait(300); return structuredClone(state); },
-    install_cable: async () => { await wait(2500); push({ status: 'waiting', cable_installed: true, output_devices: [cable, speakers] }); },
+    install_cable: async () => { await wait(2500); push({ status: 'waiting', cable_installed: true, cable_mic: micNamed(false), output_devices: [cable, speakers] }); },
+    rename_cable_mic: async ({ original }) => { // ?rename=cable_cancelled fails with that code
+      await wait(800);
+      if (q.has('rename')) throw q.get('rename');
+      push({ cable_mic: micNamed(!original) });
+      return structuredClone(state);
+    },
     start_recording: () => push({ recording: true }),
     stop_recording: () => { push({ recording: false }); return 'C:\\Users\\tu\\Music\\Frequency\\Frequency 2026-12-26 10.32.05.wav'; },
     open_recordings: () => {},

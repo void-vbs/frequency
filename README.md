@@ -34,7 +34,9 @@ Solo se hace una vez. Después se reconectan sin código.
 
 ### 4. Úsalo
 
-En Discord, OBS, Zoom o el programa que uses, elige **CABLE Output** como micrófono.
+En Discord, OBS, Zoom o el programa que uses, elige **Frequency (VB-Audio Virtual Cable)** como micrófono.
+
+Si todavía aparece como **CABLE Output**, es el mismo micrófono. Para cambiarle el nombre, abre **Ajustes** en la PC y pulsa **Mostrar como «Frequency»**. Ahí mismo puedes restaurar el original, y al desinstalar Frequency se restaura solo.
 
 ## Si algo no funciona
 
@@ -42,7 +44,8 @@ En Discord, OBS, Zoom o el programa que uses, elige **CABLE Output** como micró
 |---|---|
 | El teléfono no encuentra la PC | En Windows: Configuración > Red e Internet > propiedades de tu Wi-Fi > **Red privada**. Revisa que no usas la red de invitados ni una VPN. |
 | Dejé de oír el sonido de la PC | VB-CABLE puede quedar como altavoz predeterminado. Vuelve a elegir tus altavoces en la configuración de sonido. |
-| No aparece CABLE Output | Reinicia la PC. |
+| No aparece Frequency ni CABLE Output | Reinicia la PC. |
+| Un programa dejó de usar el micrófono tras cambiarle el nombre | Vuelve a elegirlo en ese programa. |
 | Se corta la voz | En Ajustes de la PC, elige la opción de conexión más estable. Una red de 5 GHz también ayuda. |
 | Hay ruido de fondo | Activa **Reducir ruido de fondo** en la PC. |
 
@@ -70,7 +73,7 @@ El diseño técnico está en [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) y la
 
 Frequency usa la [licencia MIT](LICENSE).
 
-El instalador incluye **[VB-CABLE](https://www.vb-cable.com)**, de VB-Audio Software. VB-CABLE es *donationware* y todas las contribuciones son bienvenidas. No forma parte del código de Frequency ni de su licencia. Para usarlo en empresas o instituciones, consulta [sus condiciones](https://vb-audio.com/Services/licensing.htm).
+El instalador incluye **[VB-CABLE](https://www.vb-cable.com)**, de VB-Audio Software. VB-CABLE es *donationware* y todas las contribuciones son bienvenidas. No forma parte del código de Frequency ni de su licencia, y su nombre sigue visible entre paréntesis en el micrófono. Para usarlo en empresas o instituciones, consulta [sus condiciones](https://vb-audio.com/Services/licensing.htm).
 
 La tipografía es Archivo, con licencia [OFL](design/fonts/OFL.txt).
 
@@ -85,7 +88,7 @@ You need 64-bit Windows 10 or 11, a phone with Android 8 or later, and both on t
 1. **PC:** download `Frequency-Setup-…-x64.exe` from [Releases](../../releases/latest) and run it. The installer is not code-signed yet, so Windows may warn you: choose **More info**, then **Run anyway**. Accept installing VB-CABLE and restart if asked. Then mark your network as **Private** in **Settings > Network & internet**, or Windows will block the phone.
 2. **Phone:** download `Frequency-….apk` from [Releases](../../releases/latest), open it and allow the installation.
 3. **Connect:** open Frequency on the PC and scan its QR code with the phone app. You only do this once.
-4. **Use it:** choose **CABLE Output** as the microphone in Discord, OBS, Zoom or any other program.
+4. **Use it:** choose **Frequency (VB-Audio Virtual Cable)** as the microphone in Discord, OBS, Zoom or any other program. If it still reads **CABLE Output**, it is the same microphone: choose **Show as “Frequency”** in the PC app's Settings to rename it. You can restore the original name there, and uninstalling Frequency restores it too.
 
 **The phone can't find the PC?** Mark your Wi-Fi as a **Private network** in Windows settings, and check that you are not on a guest network or a VPN. **No sound from your speakers after installing?** Choose your speakers again in the Windows sound settings.
 

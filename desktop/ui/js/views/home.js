@@ -316,8 +316,9 @@ export class HomeView {
       onchange: (value) => text(this.useText, t(`use.${value}`)),
     });
     apps.set('discord');
+    this.useName = h('span');
     this.useCable = h('div', { class: 'use-cable' },
-      h('p', { class: 'use-pick' }, h('span', {}, t('use.pick')), h('strong', {}, icon('mic'), 'CABLE Output')),
+      h('p', { class: 'use-pick' }, h('span', {}, t('use.pick')), h('strong', {}, icon('mic'), this.useName)),
       apps.el, this.useText);
     this.useOther = h('p', { hidden: true });
     return h('section', { class: 'group use' }, h('h2', {}, t('use.title')), this.useCable, this.useOther);
@@ -327,6 +328,7 @@ export class HomeView {
     const chosen = state.settings.output_device;
     const device = chosen && state.output_devices.find((d) => d.id === chosen);
     const elsewhere = Boolean(device && !device.is_cable);
+    text(this.useName, state.cable_mic?.name ?? 'CABLE Output');
     show(this.useCable, !elsewhere);
     show(this.useOther, elsewhere);
     if (elsewhere) text(this.useOther, t('use.not_cable', { name: device.name }));

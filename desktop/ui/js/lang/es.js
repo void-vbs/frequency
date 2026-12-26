@@ -128,6 +128,9 @@ export default {
   'fail.link': 'No se pudo abrir el navegador. La dirección es {url}',
   'fail.backend': 'Esta página solo funciona dentro de la aplicación Frequency.',
 
+  'fail.mic_name': 'Windows no dejó cambiar el nombre. También puedes hacerlo en Panel de control, Sonido, Grabar.',
+  'fail.mic_missing': 'No se encontró el micrófono de VB-CABLE. Si acabas de instalarlo, reinicia la computadora.',
+
   // Settings
   'set.title': 'Ajustes',
   'set.audio': 'Audio',
@@ -137,6 +140,13 @@ export default {
   'set.output_missing': 'Dispositivo desconectado',
   'set.refresh': 'Actualizar lista de dispositivos',
   'set.feedback_warn': 'Si usas altavoces, puede haber eco cerca del teléfono.',
+  'set.mic': 'Nombre del micrófono en otros programas',
+  'set.mic_help': 'Cámbialo para reconocerlo en Discord u OBS. Windows te pedirá permiso.',
+  'set.mic_renamed_help': 'Es el micrófono de VB-CABLE, que se llamaba CABLE Output. Windows te pedirá permiso para restaurarlo.',
+  'set.mic_missing': 'Aparecerá aquí cuando VB-CABLE esté instalado. Quizá tengas que reiniciar la computadora.',
+  'set.mic_rename': 'Mostrar como «Frequency»',
+  'set.mic_restore': 'Restaurar nombre original',
+  'set.mic_done': 'Ahora se llama {name}. Si un programa no lo muestra, ciérralo y ábrelo otra vez.',
   'set.buffer': 'Prioridad de la conexión',
   'set.buffer.low': 'Rápida',
   'set.buffer.low_help': 'Mínimo retraso. Necesita un Wi-Fi muy bueno.',

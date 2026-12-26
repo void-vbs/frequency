@@ -1,5 +1,6 @@
 //! The state of the program and everything that changes it.
 
+use crate::cable::{self, CableMic};
 use crate::settings::{Settings, Store, recording_path};
 use crate::sound::{self, OutputDevice, Playing};
 use crate::system::{self, Elevated};
@@ -33,6 +34,7 @@ pub struct AppState {
     pub muted: bool,
     recording: bool,
     cable_installed: bool,
+    cable_mic: Option<CableMic>,
     stats: Option<Stats>,
     settings: Settings,
     paired: Vec<Paired>,
@@ -81,12 +83,14 @@ pub struct App {
     receiver: OnceLock<Receiver>,
     inner: Mutex<Inner>,
     installing_cable: AtomicBool,
+    renaming_cable: AtomicBool,
     quitting: AtomicBool,
 }
 
 struct Inner {
     settings: Settings,
     devices: Vec<OutputDevice>,
+    cable_mic: Option<CableMic>,
     /// Problem with the network or the program itself.
     fatal: Option<&'static str>,
     device_failed: bool,
@@ -107,12 +111,14 @@ impl App {
             inner: Mutex::new(Inner {
                 settings,
                 devices: Vec::new(),
+                cable_mic: None,
                 fatal: None,
                 device_failed: false,
                 recording: false,
                 last_state: None,
             }),
             installing_cable: AtomicBool::new(false),
+            renaming_cable: AtomicBool::new(false),
             quitting: AtomicBool::new(false),
             handle,
         }))
@@ -211,7 +217,7 @@ impl App {
             }
             let Some(receiver) = self.receiver.get() else {
                 if due {
-                    self.lock().devices = sound::devices();
+                    self.refresh_devices();
                     self.start_receiver();
                     self.publish();
                 }
@@ -293,6 +299,10 @@ impl App {
             if !visible {
                 continue;
             }
+            // The name can also be changed in Windows.
+            if tick % 100 == 0 {
+                self.refresh_cable_mic();
+            }
             let snapshot = receiver.snapshot();
             let connected = snapshot.phase == Phase::Connected;
             // One last event with silence when the phone leaves.
@@ -323,6 +333,7 @@ impl App {
             muted: snapshot.as_ref().is_some_and(|s| s.muted),
             recording: inner.recording,
             cable_installed: inner.devices.iter().any(|d| d.is_cable),
+            cable_mic: inner.cable_mic.clone(),
             stats: snapshot.as_ref().and_then(|s| {
                 let stats = s.stats?;
                 Some(Stats {
@@ -451,7 +462,13 @@ impl App {
     pub fn refresh_devices(&self) {
         let devices = sound::devices();
         self.lock().devices = devices;
+        self.refresh_cable_mic();
         self.publish();
+    }
+
+    fn refresh_cable_mic(&self) {
+        let mic = cable::microphone();
+        self.lock().cable_mic = mic;
     }
 
     pub fn start_recording(&self) -> Result<(), Failure> {
@@ -517,7 +534,7 @@ impl App {
         for (arguments, minutes) in [("-i -h", 3), ("", 10)] {
             match system::run_elevated(&setup, arguments, &folder, minutes * 60_000) {
                 Elevated::Declined => return Err("cable_cancelled"),
-                Elevated::Failed | Elevated::Finished => {}
+                Elevated::Failed | Elevated::Finished(_) => {}
             }
             for _ in 0..10 {
                 self.refresh_devices();
@@ -531,6 +548,38 @@ impl App {
             }
         }
         Err("cable_failed")
+    }
+
+    /// Shows VB-CABLE's microphone as "Frequency" in other programs, or with
+    /// the name it had. Windows asks for administrator permission.
+    pub fn rename_cable_mic(&self, original: bool) -> Result<(), Failure> {
+        if self.renaming_cable.swap(true, Ordering::AcqRel) {
+            return Err("cable_name_failed");
+        }
+        let result = self.rename_cable_mic_now(original);
+        self.renaming_cable.store(false, Ordering::Release);
+        self.refresh_cable_mic();
+        self.publish();
+        result
+    }
+
+    fn rename_cable_mic_now(&self, original: bool) -> Result<(), Failure> {
+        // No permission prompt for something that cannot work.
+        if cable::microphone().is_none() {
+            return Err("cable_mic_missing");
+        }
+        let program = std::env::current_exe().map_err(|_| "internal")?;
+        let folder = program.parent().ok_or("internal")?;
+        let task = if original { cable::Task::Restore } else { cable::Task::Rename };
+        let (program, folder) = (program.to_string_lossy(), folder.to_string_lossy());
+        match system::run_elevated(&program, &task.argument(), &folder, 30_000) {
+            Elevated::Finished(0) => Ok(()),
+            Elevated::Finished(code) if code == cable::Problem::Missing.exit_code() => {
+                Err("cable_mic_missing")
+            }
+            Elevated::Declined => Err("cable_cancelled"),
+            Elevated::Finished(_) | Elevated::Failed => Err("cable_name_failed"),
+        }
     }
 
     pub fn quit(&self) {
@@ -621,6 +670,7 @@ mod tests {
         let mut inner = Inner {
             settings: Settings::default(),
             devices: vec![],
+            cable_mic: None,
             fatal: None,
             device_failed: false,
             recording: false,

@@ -8,12 +8,16 @@ use windows_sys::Win32::Globalization::GetUserDefaultUILanguage;
 use windows_sys::Win32::Security::Cryptography::{
     CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptProtectData, CryptUnprotectData,
 };
-use windows_sys::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_ANY, RegGetValueW};
+use windows_sys::Win32::System::Registry::{
+    HKEY_LOCAL_MACHINE, REG_SZ, RRF_RT_ANY, RRF_RT_REG_SZ, RegDeleteKeyValueW, RegDeleteKeyW, RegDeleteTreeW,
+    RegGetValueW, RegSetKeyValueW,
+};
 use windows_sys::Win32::System::SystemInformation::GetLocalTime;
 use windows_sys::Win32::System::Threading::{
-    AvSetMmThreadCharacteristicsW, GetCurrentProcess, PROCESS_POWER_THROTTLING_CURRENT_VERSION,
-    PROCESS_POWER_THROTTLING_EXECUTION_SPEED, PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION,
-    PROCESS_POWER_THROTTLING_STATE, ProcessPowerThrottling, SetProcessInformation, WaitForSingleObject,
+    AvSetMmThreadCharacteristicsW, GetCurrentProcess, GetExitCodeProcess,
+    PROCESS_POWER_THROTTLING_CURRENT_VERSION, PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
+    PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION, PROCESS_POWER_THROTTLING_STATE, ProcessPowerThrottling,
+    SetProcessInformation, WaitForSingleObject,
 };
 use windows_sys::Win32::UI::Shell::{
     SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW, ShellExecuteW,
@@ -123,7 +127,8 @@ pub fn open(target: &str) -> bool {
 }
 
 pub enum Elevated {
-    Finished,
+    /// With its exit code.
+    Finished(u32),
     /// The person said no to the administrator prompt.
     Declined,
     Failed,
@@ -149,9 +154,11 @@ pub fn run_elevated(program: &str, arguments: &str, folder: &str, wait_ms: u32) 
         if info.hProcess.is_null() {
             return Elevated::Failed;
         }
-        let ended = WaitForSingleObject(info.hProcess, wait_ms) == WAIT_OBJECT_0;
+        let mut code = 0;
+        let ended = WaitForSingleObject(info.hProcess, wait_ms) == WAIT_OBJECT_0
+            && GetExitCodeProcess(info.hProcess, &mut code) != 0;
         CloseHandle(info.hProcess);
-        if ended { Elevated::Finished } else { Elevated::Failed }
+        if ended { Elevated::Finished(code) } else { Elevated::Failed }
     }
 }
 
@@ -170,5 +177,60 @@ pub fn cable_driver_registered() -> bool {
             null_mut(),
             null_mut(),
         ) == 0
+    }
+}
+
+/// Names that audio devices had before Frequency changed them, by device id.
+/// For the whole PC, like the names themselves, and only administrators write it.
+const APP_KEY: &str = r"SOFTWARE\io.github.frequencymic";
+const NAMES_KEY: &str = r"SOFTWARE\io.github.frequencymic\OriginalNames";
+
+pub fn original_name(device: &str) -> Option<String> {
+    let (key, value) = (wide(NAMES_KEY), wide(device));
+    let mut text = [0_u16; 512];
+    let mut bytes = size_of_val(&text) as u32;
+    // SAFETY: null-terminated strings, and `bytes` is the size of `text`.
+    let result = unsafe {
+        RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            key.as_ptr(),
+            value.as_ptr(),
+            RRF_RT_REG_SZ,
+            null_mut(),
+            text.as_mut_ptr().cast(),
+            &mut bytes,
+        )
+    };
+    let end = text.iter().position(|c| *c == 0)?;
+    (result == 0 && end > 0).then(|| String::from_utf16_lossy(&text[..end]))
+}
+
+pub fn save_original_name(device: &str, name: &str) -> bool {
+    let (key, value, text) = (wide(NAMES_KEY), wide(device), wide(name));
+    // SAFETY: null-terminated strings, and the size is that of `text`.
+    unsafe {
+        RegSetKeyValueW(
+            HKEY_LOCAL_MACHINE,
+            key.as_ptr(),
+            value.as_ptr(),
+            REG_SZ,
+            text.as_ptr().cast(),
+            size_of_val(&text[..]) as u32,
+        ) == 0
+    }
+}
+
+pub fn delete_original_name(device: &str) {
+    let (key, value) = (wide(NAMES_KEY), wide(device));
+    // SAFETY: null-terminated strings. There may be nothing to delete.
+    unsafe { RegDeleteKeyValueW(HKEY_LOCAL_MACHINE, key.as_ptr(), value.as_ptr()) };
+}
+
+pub fn delete_original_names() {
+    let (names, app) = (wide(NAMES_KEY), wide(APP_KEY));
+    // SAFETY: null-terminated strings. There may be nothing to delete.
+    unsafe {
+        RegDeleteTreeW(HKEY_LOCAL_MACHINE, names.as_ptr());
+        RegDeleteKeyW(HKEY_LOCAL_MACHINE, app.as_ptr());
     }
 }
