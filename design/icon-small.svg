@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" role="img" aria-label="Frequency">
+  <rect width="16" height="16" rx="3.75" fill="#FFB61A"/>
+  <rect x="5.5" y="1.5" width="5" height="8.5" rx="2.5" fill="#0E231D"/>
+  <path d="M3.25 7.25a4.75 4.75 0 0 0 9.5 0M8 12v2.25" fill="none" stroke="#0E231D" stroke-width="1.5" stroke-linecap="round"/>
+</svg>

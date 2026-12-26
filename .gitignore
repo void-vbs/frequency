@@ -1,0 +1,23 @@
+target/
+node_modules/
+dist/
+vendor/
+desktop/src-tauri/gen/
+
+# Android
+android/.gradle/
+android/**/build/
+android/local.properties
+android/app/src/main/jniLibs/
+.kotlin/
+
+# Secrets
+*.jks
+*.keystore
+keystore.properties
+.env*
+
+.idea/
+.vscode/
+*.log
+*.wav

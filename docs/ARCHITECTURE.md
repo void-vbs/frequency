@@ -1,0 +1,224 @@
+# Frequency: architecture and contracts
+
+Frequency turns an Android phone into a Windows microphone over the local Wi-Fi.
+No ads, accounts, internet servers or telemetry. Priorities, in order:
+audio quality, privacy, ease of use, looks.
+
+This file is the contract between the parts. If a part needs a change here,
+change this file first, then the code.
+
+## Layout
+
+| Path | What it is |
+|---|---|
+| `crates/frequency-core` | Protocol, crypto, audio processing, receiver and sender. Plain Rust, no UI |
+| `crates/frequency-android` | `cdylib` with the JNI bridge over the core's sender |
+| `desktop/src-tauri` | Windows app (Tauri 2): audio output, tray, commands, installer |
+| `desktop/ui` | Windows interface: static HTML, CSS and JS modules, no build step, no CDN |
+| `android/` | Android app: Kotlin, Jetpack Compose, minSdk 26, targetSdk 36 |
+| `design/` | Brand guide, tokens, logo and icon sources |
+
+App id: `io.github.frequencymic` (Tauri identifier and Android package).
+
+## Audio path
+
+1. Android `AudioRecord`, 48 kHz, mono, 16-bit, 10 ms frames (480 samples), in a
+   microphone foreground service.
+2. Uncompressed PCM, encrypted, one frame per UDP datagram.
+3. PC: jitter buffer (reorder, drop duplicates, conceal losses), clock-drift
+   correction by fine resampling, optional RNNoise (`nnnoiseless`), gain,
+   limiter at -1 dBFS. With gain at 0, suppression off and equal clocks, what
+   comes out is bit for bit what the phone sent, below the limiter's ceiling.
+4. WASAPI shared output (`cpal`) to the chosen device, by default the one whose
+   name contains `CABLE Input`. Other programs record from `CABLE Output`.
+
+Never play to the speakers by default: with no cable found, the state is
+`no_cable` and nothing is played until the user picks a device.
+
+Buffer targets: `low` 20 ms, `balanced` 40 ms, `stable` 100 ms. A bad network
+raises them on its own, up to 80, 150 and 300 ms, and they come back slowly. The
+audio callback must not lock, allocate or do IO. Speed correction never exceeds
+0.3 %; larger differences are fixed by a jump with a 5 ms crossfade.
+
+The device is open only while a phone is connected (and 10 s more), because an
+open device keeps Windows from sleeping.
+
+## Protocol v1 (UDP, default port 47800)
+
+All traffic uses one UDP port. Integers are little endian.
+Header: `type u8`, `version u8 = 1`.
+
+| Type | Name | Rest of the packet |
+|---|---|---|
+| 0x01 | PAIR_INIT | Noise message 1 |
+| 0x02 | PAIR_RESP | Noise message 2 |
+| 0x03 | HELLO_INIT | Noise message 1 |
+| 0x04 | HELLO_RESP | Noise message 2 |
+| 0x10 | DATA | `session u32`, `nonce u64`, ciphertext |
+
+- Crypto is the `snow` crate only; nothing hand-made.
+  Pairing: `Noise_IKpsk2_25519_ChaChaPoly_BLAKE2s`. Reconnecting:
+  `Noise_IK_25519_ChaChaPoly_BLAKE2s`. The phone initiates; the PC's static
+  public key comes from the QR code. The prologue is `frequency/1`.
+- The payload of message 1 is JSON `{name, session}`: the phone's name and the
+  session id it uses to receive. The payload of message 2 is the same for the PC.
+- DATA uses stateless transport with explicit nonces and a 1024-wide replay
+  window per direction.
+- A pairing token is 32 random bytes, valid for 120 s and one use. With IKpsk2
+  the phone proves it knows the token only with its first valid DATA packet, so
+  the PC stores the phone and replaces any active session only then. The same
+  rule stops a replayed HELLO_INIT from cutting a live session.
+- HELLO_INIT from an unknown static key is ignored silently. Handshakes are
+  rate-limited per address. Malformed packets never panic.
+- The phone sends HELLO_INIT to the last address and to the LAN broadcast
+  address, with retries and backoff. Only the paired PC can answer, so this is
+  also the discovery.
+- A PAIR_INIT that arrives with no code open is answered with a random token. The
+  phone cannot read the answer, which tells it that its code expired and not that
+  the PC is missing.
+- DATA plaintext: `kind u8`, then the body.
+  - `0x01 AUDIO`: `seq u32`, `flags u8` (bit 0: muted), 480 x `i16`. While muted
+    the phone sends no audio, only PING.
+    `seq` keeps counting while muted, at the pace of the microphone. The first
+    three frames of a mute are sent with the flag set, the first one fading out.
+  - `0x02 PING` (phone, every 500 ms): JSON `{t, muted, battery, rtt}`. `battery`
+    (percent) and `rtt` (last round trip, ms) may be null.
+  - `0x03 PONG` (PC): JSON `{t, mute_request, level_db}`. `mute_request` is null
+    unless the PC asked for a mute state the phone has not confirmed yet.
+  - `0x04 CONTROL` (PC): JSON `{muted: bool}`
+  - `0x05 BYE`: `reason u8`: 0 ended by the user, 1 the program is closing (the
+    phone keeps trying), 2 replaced by another phone, 3 pairing deleted
+- 3 s without valid packets means the connection is lost; the phone reconnects
+  on its own until the user stops it.
+
+QR content, also usable as a deep link (the app must then ask the user to
+confirm before pairing):
+`frequency://pair?v=1&k=<PC public key>&t=<token>&h=<ip,ip>&p=<port>&n=<PC name>`
+with `k` and `t` in base64url without padding and `n` percent-encoded.
+
+Secrets: the PC keeps its private key and paired phones in its app data folder,
+the key protected with DPAPI. Android encrypts its key with an Android Keystore
+key and excludes it from backups. Never log keys, tokens or audio.
+
+## Desktop: Rust to UI
+
+`window.__TAURI__` is on (`withGlobalTauri`). Commands (camelCase in JS args):
+
+| Command | Returns |
+|---|---|
+| `get_state` | `AppState` |
+| `update_settings {patch}` | `AppState` |
+| `start_pairing` | `{qr_svg, uri, expires_in}` |
+| `cancel_pairing` | nothing |
+| `set_muted {muted}` | nothing |
+| `disconnect` | nothing |
+| `forget_phone {id}` | nothing |
+| `refresh_devices` | `AppState` |
+| `install_cable` | nothing; runs the bundled VB-CABLE setup |
+| `start_recording` / `stop_recording` | nothing / path of a WAV file |
+| `open_recordings` | nothing |
+| `open_url {url}` | nothing; only VB-CABLE's site and GitHub |
+
+Commands reject with a string error code: `pairing_unavailable` (also when the
+PC has no local network),
+`phone_not_found`, `bad_settings`, `save_failed`, `cable_not_bundled`,
+`cable_cancelled`, `cable_failed`, `cable_restart_needed`, `not_connected`,
+`already_recording`, `not_recording`, `recording_failed`, `url_not_allowed`,
+`open_failed`, `internal`. `install_cable` returns when the device exists.
+
+Events: `state` (`AppState`, on
+change), `levels` (`{peak_db, rms_db, clipping}`, 20 per second),
+`paired` (`{id, name}`).
+
+```ts
+type AppState = {
+  status: "starting" | "waiting" | "connecting" | "connected" | "no_cable" | "error"
+  error: null | "port_in_use" | "device_lost" | "audio_failed" | "internal"
+  version: string
+  pc_name: string
+  phone: null | { id: string, name: string, battery: number | null }
+  muted: boolean
+  recording: boolean
+  cable_installed: boolean
+  stats: null | { latency_ms: number, loss_pct: number, jitter_ms: number }
+  settings: {
+    gain_db: number            // -20..20, default 0
+    noise_suppression: boolean // default false
+    buffer: "low" | "balanced" | "stable"
+    output_device: string | null // null = automatic cable
+    autostart: boolean
+    close_to_tray: boolean
+    theme: "system" | "light" | "dark"
+    lang: "auto" | "es" | "en"
+  }
+  paired: { id: string, name: string, last_seen: number }[]
+  output_devices: { id: string, name: string, is_cable: boolean }[]
+}
+```
+
+`latency_ms` is an estimate (10 ms frame + half round trip + buffer + device
+block); the UI labels it as approximate. It leaves out what the phone's own
+microphone path and the recording program add.
+
+`levels` pauses while the window is hidden. `status` can be `no_cable` with a
+phone connected. A chosen device that disappears gives `device_lost`; the app
+never moves to another one by itself.
+
+## Android: service to UI
+
+The UI only sees this Kotlin surface, in package `io.github.frequencymic.engine`.
+The logic part implements it; the UI part must not touch JNI or `AudioRecord`.
+
+```kotlin
+enum class ConnStatus { Idle, Connecting, Connected, Reconnecting, Error }
+enum class EngineError { MicBusy, MicDenied, NoWifi, PairingFailed, PairingExpired, BadQr, Internal }
+enum class MicMode { Natural, Voice, Raw }   // MIC, VOICE_RECOGNITION, UNPROCESSED
+
+data class PairedPc(val id: String, val name: String, val lastSeen: Long)
+data class PairRequest(val pcName: String, val uri: String)
+data class EngineState(
+  val status: ConnStatus = ConnStatus.Idle,
+  val error: EngineError? = null,
+  val pcName: String? = null,
+  val muted: Boolean = false,
+  val rttMs: Int? = null,
+  val pcs: List<PairedPc> = emptyList(),
+  val micMode: MicMode = MicMode.Natural,
+  val rawSupported: Boolean = false,
+)
+
+interface FrequencyEngine {
+  val state: StateFlow<EngineState>
+  val level: StateFlow<Float>          // 0f..1f, for the live wave
+  fun parseQr(text: String): PairRequest?   // null when it is not ours
+  fun pair(request: PairRequest)
+  fun connect(pcId: String)
+  fun disconnect()
+  fun setMuted(muted: Boolean)
+  fun setMicMode(mode: MicMode)
+  fun forget(pcId: String)
+}
+object EngineProvider { fun get(context: Context): FrequencyEngine }
+```
+
+`level` is the peak in dB, with -54..0 dBFS mapped to 0..1. `error` can be
+`MicBusy` while `Connected`: another app or a call has the microphone, and it
+clears by itself.
+
+The app declares no analytics or ads and no permission beyond microphone,
+camera (QR only), internet, network and Wi-Fi state, foreground service,
+wake lock and notifications.
+
+## Installer
+
+Tauri NSIS, per machine, Spanish and English. It bundles the unmodified
+VB-CABLE package (fetched by `scripts/fetch-vbcable.ps1`, never committed),
+asks and installs it only when missing, adds a firewall rule for the app (UDP
+47800, local subnet, private networks only), and offers a restart. It credits VB-CABLE as VB-Audio donationware
+(www.vb-cable.com), as does the About screen. Uninstalling Frequency leaves
+VB-CABLE in place, because other programs may use it.
+
+VB-Audio's licensing page (vb-audio.com/Services/licensing.htm) allows embedding
+the package in an installer, silently too, when its origin and donationware
+nature are shown. The older text inside the package asks for the author's
+agreement instead, so ask VB-Audio in writing before a wide release.

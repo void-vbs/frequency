@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="engine_channel">Microphone in use</string>
+    <string name="engine_connecting">Looking for your computer</string>
+    <string name="engine_connected">Microphone on: %1$s</string>
+    <string name="engine_muted">Muted: %1$s</string>
+    <string name="engine_reconnecting">Reconnecting to %1$s</string>
+    <string name="engine_mute">Mute</string>
+    <string name="engine_unmute">Unmute</string>
+    <string name="engine_stop">Stop</string>
+</resources>

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-label="Frequency">
+  <rect width="256" height="256" rx="58" fill="#FFB61A"/>
+  <rect x="86" y="28" width="84" height="136" rx="42" fill="#0E231D"/>
+  <path d="M196 122L212 122.0M190.8 148L205.6 154.1M176.1 170.1L187.4 181.4M154 184.8L160.1 199.6M102 184.8L95.9 199.6M79.9 170.1L68.6 181.4M65.2 148L50.4 154.1M60 122L44 122.0" fill="none" stroke="#0E231D" stroke-width="15" stroke-linecap="round"/>
+  <path d="M128 191V227" fill="none" stroke="#0E231D" stroke-width="18" stroke-linecap="round"/>
+</svg>

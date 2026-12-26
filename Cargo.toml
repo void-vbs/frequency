@@ -1,0 +1,32 @@
+[workspace]
+resolver = "3"
+members = ["crates/frequency-core", "crates/frequency-android", "desktop/src-tauri"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.92"
+license = "MIT"
+repository = "https://github.com/void-vbs/frequency"
+
+[workspace.dependencies]
+frequency-core = { path = "crates/frequency-core" }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+
+# Audio and encryption in a debug build would not keep up with real time.
+[profile.dev.package]
+frequency-core.opt-level = 2
+nnnoiseless.opt-level = 2
+rustfft.opt-level = 2
+easyfft.opt-level = 2
+snow.opt-level = 2
+curve25519-dalek.opt-level = 2
+chacha20.opt-level = 2
+poly1305.opt-level = 2
+blake2.opt-level = 2
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

@@ -1,0 +1,17 @@
+[package]
+name = "frequency-android"
+description = "JNI bridge between Frequency's Android app and its core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+name = "frequency"
+crate-type = ["cdylib"]
+
+[dependencies]
+frequency-core.workspace = true
+jni = "0.22.5"
+serde_json.workspace = true
