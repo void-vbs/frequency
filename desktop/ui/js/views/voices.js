@@ -1,7 +1,8 @@
-import { slider } from '../controls.js';
+import { api } from '../api.js';
+import { button, confirmDialog, slider, toast } from '../controls.js';
 import { h, icon, show, text } from '../dom.js';
 import { number, percent, t } from '../i18n.js';
-import { PLAIN, VOICES, voiceOf } from '../voices.js';
+import { AI_VOICES, PLAIN, VOICES, aiFails, isAi, voiceOf } from '../voices.js';
 import { Recorder } from './recorder.js';
 
 const signed = (value) => `${value > 0 ? '+' : value < 0 ? '\u2212' : ''}${number(Math.abs(value))}`;
@@ -11,9 +12,11 @@ export class VoicesView {
     this.app = app;
     this.title = h('h1', { tabindex: '-1' }, t('voices.title'));
     this.inputs = new Map();
-    this.cards = h('fieldset', { class: 'voices' },
-      h('legend', { class: 'sr-only' }, t('voices.title')),
-      h('div', { class: 'voice-grid' }, VOICES.map((voice) => this.card(voice))));
+    const group = (voices, legend, hidden, ...more) => h('fieldset', { class: 'voices' },
+      h('legend', { class: hidden ? 'sr-only' : 'voices-legend' }, legend), ...more,
+      h('div', { class: 'voice-grid' }, voices.map((voice) => this.card(voice))));
+    this.effects = group(VOICES, t('voices.title'), true);
+    this.ai = group(AI_VOICES, t('ai.title'), false, this.buildAi());
 
     const knob = (key, range) => slider({
       label: t(`voices.${key}`), help: t(`voices.${key}_help`), ...range,
@@ -33,7 +36,7 @@ export class VoicesView {
 
     this.el = h('div', { class: 'voices-view', hidden: true },
       h('div', { class: 'voices-head' }, this.title, h('p', { class: 'help' }, t('voices.intro'))),
-      this.cards,
+      h('div', { class: 'voices-main' }, this.effects, this.ai),
       h('div', { class: 'voices-side' },
         h('section', { class: 'group' },
           h('div', { class: 'voice-current' }, h('div', { class: 'grow' }, this.current, this.about), this.reset),
@@ -49,6 +52,41 @@ export class VoicesView {
   leave() { this.recorder.leave(); }
 
   focus() { this.title.focus({ preventScroll: true }); }
+
+  /** Where the AI voices are downloaded and removed. */
+  buildAi() {
+    const { app } = this;
+    this.aiHelp = h('p', { class: 'help', id: 'ai-help' });
+    this.aiGet = button({
+      label: t('ai.download'), iconName: 'download', 'aria-describedby': 'ai-help',
+      onclick: async () => {
+        const [ok] = await app.run(() => api.downloadVoices(), (code) => (code === 'download_cancelled' ? null : `fail.${code}`));
+        if (ok) toast(t('ai.done'));
+      },
+    });
+    this.aiRemove = button({
+      label: t('ai.remove'), iconName: 'trash', kind: 'quiet',
+      onclick: async () => {
+        const yes = await confirmDialog({ title: t('ai.remove_title'), body: t('ai.remove_body'), action: t('ai.remove'), cancel: t('action.cancel') });
+        if (yes) await app.run(() => api.removeVoices(), 'fail.save');
+      },
+    });
+    this.aiBar = h('progress', { max: '100', 'aria-label': t('ai.downloading') });
+    this.aiPercent = h('span', { class: 'num' });
+    this.aiBusy = h('div', { class: 'ai-busy' }, this.aiBar, this.aiPercent,
+      button({ label: t('action.cancel'), kind: 'quiet', onclick: () => app.run(() => api.cancelVoices()) }));
+    return h('div', { class: 'ai-get' }, this.aiHelp, this.aiGet, this.aiBusy, this.aiRemove);
+  }
+
+  updateAi({ ai, settings }) {
+    text(this.aiHelp, t(ai.status === 'unsupported' ? 'ai.unsupported' : ai.status === 'ready' ? 'ai.help_ready' : 'ai.help'));
+    show(this.aiGet, ai.status === 'missing');
+    show(this.aiBusy, ai.status === 'downloading');
+    show(this.aiRemove, ai.status === 'ready');
+    this.aiBar.value = ai.progress;
+    text(this.aiPercent, percent(ai.progress));
+    for (const { id } of AI_VOICES) this.inputs.get(id).disabled = ai.status !== 'ready' && settings.voice !== id;
+  }
 
   card({ id, icon: name }) {
     const input = h('input', {
@@ -67,8 +105,11 @@ export class VoicesView {
     const { id } = voiceOf(settings);
     this.inputs.get(id).checked = true;
     text(this.current, t(`voice.${id}`));
-    text(this.about, t(id === 'natural' ? 'voices.off' : 'voices.adjust'));
+    this.updateAi(state);
+    text(this.about, t(id === 'natural' ? 'voices.off'
+      : !aiFails(state) ? 'voices.adjust' : state.ai.too_slow ? 'ai.too_slow' : 'ai.absent'));
     show(this.controls, id !== 'natural');
+    show(this.intensity.el, !isAi(id)); // the network converts everything or nothing
     this.intensity.set(settings.voice_intensity);
     this.pitch.set(settings.voice_pitch);
     this.formant.set(settings.voice_formant);

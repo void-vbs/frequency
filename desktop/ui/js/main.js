@@ -68,7 +68,8 @@ const app = {
     } catch (error) {
       console.error(error);
       const code = String(error);
-      toast(t(typeof failKey === 'function' ? failKey(code) : failKey), 'error');
+      const key = typeof failKey === 'function' ? failKey(code) : failKey;
+      if (key) toast(t(key), 'error');
       return [false, code];
     }
   },

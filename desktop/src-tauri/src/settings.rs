@@ -133,6 +133,10 @@ impl Store {
         Ok(Self { folder })
     }
 
+    pub fn folder(&self) -> &Path {
+        &self.folder
+    }
+
     pub fn settings(&self) -> Settings {
         self.read("settings.json").unwrap_or_default()
     }
@@ -227,6 +231,7 @@ mod tests {
         let new =
             base.patched(&json!({"voice": "robot", "voice_pitch": -99, "voice_intensity": 50})).unwrap();
         assert_eq!((new.voice, new.voice_pitch, new.voice_intensity), (Preset::Robot, -12.0, 50.0));
+        assert_eq!(base.patched(&json!({"voice": "ai_girl"})).unwrap().voice, Preset::AiGirl);
         assert_eq!(base.patched(&json!({"voice": "somebody"})), None);
         for bad in
             [json!({"nope": 1}), json!({"buffer": "huge"}), json!({"gain_db": "x"}), json!([]), json!(null)]

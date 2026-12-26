@@ -3,7 +3,7 @@ import { button, choice, toggle } from '../controls.js';
 import { figure, h, icon, setIcon, show, text } from '../dom.js';
 import { number, percent, t } from '../i18n.js';
 import { CABLE_URL, ISSUES_URL } from '../links.js';
-import { voiceOf } from '../voices.js';
+import { aiFails, voiceOf } from '../voices.js';
 import { Dial } from '../wave.js';
 import { Recorder } from './recorder.js';
 
@@ -246,10 +246,11 @@ export class HomeView {
     this.noise = toggle({ label: t('noise.label'), help: t('noise.help'), onchange: (on) => this.app.saveSettings({ noise_suppression: on }) });
     this.voiceIcon = icon('mic');
     this.voiceName = h('p', { class: 'row-label' });
+    this.voiceHelp = h('p', { class: 'help' });
     const change = button({ label: t('voices.change'), 'aria-label': t('voices.change_label'), onclick: () => this.app.go('voices') });
     return h('section', { class: 'group' },
       h('div', { class: 'row voice-row' }, this.voiceIcon,
-        h('div', { class: 'row-text' }, this.voiceName, h('p', { class: 'help' }, t('voices.label'))), change),
+        h('div', { class: 'row-text' }, this.voiceName, this.voiceHelp), change),
       h('div', { class: 'gain' },
         h('div', { class: 'gain-head' }, h('label', { for: 'gain', class: 'row-label' }, t('gain.label')), this.gainReset, this.gainValue),
         this.gain,
@@ -363,7 +364,9 @@ export class HomeView {
       const voice = voiceOf(state.settings);
       setIcon(this.voiceIcon, voice.icon);
       text(this.voiceName, t(`voice.${voice.id}`));
-      this.el.classList.toggle('has-voice', voice.id !== 'natural');
+      const fails = aiFails(state);
+      text(this.voiceHelp, t(fails ? 'voices.label_fails' : 'voices.label'));
+      this.el.classList.toggle('has-voice', voice.id !== 'natural' && !fails);
       this.noise.set(state.settings.noise_suppression);
       this.updateQuality(state.stats);
       this.updateUse(state);

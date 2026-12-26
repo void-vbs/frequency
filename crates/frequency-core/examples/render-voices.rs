@@ -1,9 +1,10 @@
 //! Runs a recording through every voice, to listen to them and to measure what
 //! they cost: `cargo run --release --example render-voices -- in.wav folder`
+//! With the file of neural voices as a third argument, only those are used.
 //! The recording has to be a 48 kHz WAV file.
 
 use frequency_core::audio::chain::{Chain, SHORT_BLOCK};
-use frequency_core::audio::voice::{Preset, VoiceSettings};
+use frequency_core::audio::voice::{Neural, Preset, VoiceSettings};
 use frequency_core::{FRAME, SAMPLE_RATE};
 use std::path::Path;
 use std::time::Instant;
@@ -11,8 +12,10 @@ use std::time::Instant;
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut arguments = std::env::args().skip(1);
     let (Some(input), Some(folder)) = (arguments.next(), arguments.next()) else {
-        return Err("usage: render-voices <in.wav> <folder>".into());
+        return Err("usage: render-voices <in.wav> <folder> [voices]".into());
     };
+    let voices = arguments.next().map(std::fs::read).transpose()?;
+    let presets = if voices.is_some() { &Preset::AI[..] } else { &Preset::ALL[..] };
     let mut wav = hound::WavReader::open(&input)?;
     let spec = wav.spec();
     if spec.sample_rate != SAMPLE_RATE {
@@ -33,8 +36,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let stem = Path::new(&input).file_stem().unwrap_or_default().to_string_lossy().into_owned();
     let before = loudness(&samples);
     println!("{:<10} {:>9} {:>9} {:>12} {:>12}", "voice", "loudness", "peak", "us per 10 ms", "worst 2.5 ms");
-    for preset in Preset::ALL {
+    for &preset in presets {
         let mut chain = Chain::default();
+        if let Some(bytes) = &voices {
+            let start = Instant::now();
+            chain.set_neural(Some(Box::new(Neural::parse(bytes).map_err(|e| format!("{e:?}"))?)));
+            println!("loaded in {:.0} ms", start.elapsed().as_secs_f64() * 1000.0);
+        }
         chain.set_voice(VoiceSettings { preset, ..VoiceSettings::default() });
         let mut output = samples.clone();
         let mut worst = 0.0_f64;

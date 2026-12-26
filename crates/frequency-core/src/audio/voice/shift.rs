@@ -79,11 +79,11 @@ pub struct Shifter {
 
 /// The usual pitch of the speaker: the median of what was heard, which a few
 /// wrong estimates or a creaky ending do not move.
-struct Center {
+pub struct Center {
     /// Time spent at each pitch, 32 steps an octave from 55 Hz up.
     heard: [f32; 128],
-    total: f32,
-    octave: f32,
+    pub total: f32,
+    pub octave: f32,
 }
 
 impl Default for Center {
@@ -95,7 +95,7 @@ impl Default for Center {
 impl Center {
     const LOWEST: f32 = 5.781_36;
 
-    fn add(&mut self, octave: f32) {
+    pub fn add(&mut self, octave: f32) {
         // Half of the weight is on the last 7 seconds of voice.
         self.heard.iter_mut().for_each(|h| *h *= 0.9995);
         let bin = ((octave - Self::LOWEST) * 32.0).clamp(0.0, 127.0) as usize;

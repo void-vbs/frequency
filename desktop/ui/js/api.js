@@ -21,6 +21,9 @@ export const api = {
   startRecording: () => invoke('start_recording'),
   stopRecording: () => invoke('stop_recording'),
   readRecording: () => invoke('read_recording'),
+  downloadVoices: () => invoke('download_voices'),
+  cancelVoices: () => invoke('cancel_voices'),
+  removeVoices: () => invoke('remove_voices'),
   openRecordings: () => invoke('open_recordings'),
   openUrl: (url) => invoke('open_url', { url }),
 };
