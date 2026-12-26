@@ -28,9 +28,9 @@
     !insertmacro FREQUENCY_FIND_CABLE
     ${If} $0 == ""
       ${If} $LANGUAGE = 1033
-        StrCpy $1 "Frequency needs VB-CABLE, a virtual microphone cable by VB-Audio. It is donationware: if you find it useful, you can support its author at www.vb-cable.com. Frequency will try to show its microphone to other programs as “Frequency (VB-Audio Virtual Cable)”. You can undo that in Settings.$\r$\n$\r$\nInstall VB-CABLE now?$\r$\n$\r$\nIf you stop hearing sound afterwards, choose your speakers again in the Windows sound settings."
+        StrCpy $1 "Frequency needs VB-CABLE, a virtual microphone cable by VB-Audio. It is donationware: if you find it useful, you can support its author at www.vb-cable.com. Frequency will try to show its microphone to other programs as “Frequency”. You can undo that in Settings.$\r$\n$\r$\nInstall VB-CABLE now?$\r$\n$\r$\nIf you stop hearing sound afterwards, choose your speakers again in the Windows sound settings."
       ${Else}
-        StrCpy $1 "Frequency necesita VB-CABLE, un cable de micrófono virtual de VB-Audio. Es donationware: si te resulta útil, puedes apoyar a su autor en www.vb-cable.com. Frequency intentará mostrar su micrófono a los demás programas como «Frequency (VB-Audio Virtual Cable)». Puedes deshacerlo en Ajustes.$\r$\n$\r$\n¿Instalar VB-CABLE ahora?$\r$\n$\r$\nSi después dejas de oír el sonido, vuelve a elegir tus altavoces en la configuración de sonido de Windows."
+        StrCpy $1 "Frequency necesita VB-CABLE, un cable de micrófono virtual de VB-Audio. Es donationware: si te resulta útil, puedes apoyar a su autor en www.vb-cable.com. Frequency intentará mostrar su micrófono a los demás programas como «Frequency». Puedes deshacerlo en Ajustes.$\r$\n$\r$\n¿Instalar VB-CABLE ahora?$\r$\n$\r$\nSi después dejas de oír el sonido, vuelve a elegir tus altavoces en la configuración de sonido de Windows."
       ${EndIf}
       MessageBox MB_YESNO|MB_ICONQUESTION "$1" /SD IDYES IDNO frequency_cable_done
 
@@ -48,14 +48,19 @@
       ${EndIf}
       SetOutPath "$INSTDIR"
       ${If} $0 != ""
-        ; Only here: a cable that was already there may be in use under its name.
-        ; Before a restart it may not exist yet, and then Settings offers the same.
-        ExecWait '"$INSTDIR\${MAINBINARYNAME}.exe" --microphone-name=frequency'
         ; The last page then offers to restart now or later.
         SetRebootFlag true
       ${EndIf}
       frequency_cable_done:
     ${EndIf}
+  ${EndIf}
+
+  ; Also after an update, and with a cable that was already there. Does nothing if
+  ; the original name was asked for in Settings. Before a restart the device may
+  ; not exist yet, and then Settings offers the same.
+  !insertmacro FREQUENCY_FIND_CABLE
+  ${If} $0 != ""
+    ExecWait '"$INSTDIR\${MAINBINARYNAME}.exe" --microphone-name=install'
   ${EndIf}
 !macroend
 

@@ -244,7 +244,8 @@ impl Neural {
             self.filled = 0;
             let start = Instant::now();
             self.turn();
-            let load = start.elapsed().as_secs_f32() / 0.01;
+            // One long pause is the system's doing, and says nothing of the rest.
+            let load = (start.elapsed().as_secs_f32() / 0.01).min(1.0);
             self.load += (load - self.load) * if self.steps == 0 { 1.0 } else { 0.02 };
             self.steps += 1;
             self.heard.copy_within(STEP.., 0);

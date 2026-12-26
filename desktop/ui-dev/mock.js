@@ -8,14 +8,14 @@
   const phone = { id: 'a1', name: 'Pixel 8', battery: 82 };
   const cable = { id: 'cable', name: 'CABLE Input (VB-Audio Virtual Cable)', is_cable: true };
   const speakers = { id: 'spk', name: 'Altavoces (Realtek High Definition Audio)', is_cable: false };
-  const micNamed = (renamed) => ({ name: `${renamed ? 'Frequency' : 'CABLE Output'} (VB-Audio Virtual Cable)`, renamed });
+  const micNamed = (renamed) => ({ name: renamed ? 'VB-Audio Virtual Cable (Frequency)' : 'CABLE Output (VB-Audio Virtual Cable)', renamed });
   const now = Math.floor(Date.now() / 1000);
   const state = {
-    status: 'connected', error: null, version: '0.2.0', pc_name: 'ESCRITORIO', phone, muted: false, recording: false,
+    status: 'connected', error: null, version: '0.3.0', pc_name: 'ESCRITORIO', phone, muted: false, recording: false,
     cable_installed: true, cable_mic: micNamed(q.has('renamed')), stats: { latency_ms: 58, loss_pct: 0.1, jitter_ms: 4.2 },
     ai: { status: q.get('ai') ?? 'ready', progress: 42, too_slow: q.has('slow') },
     settings: {
-      gain_db: 0, noise_suppression: false, voice: q.get('voice') ?? 'natural', voice_pitch: Number(q.get('pitch') ?? 0), voice_formant: 0,
+      gain_db: 0, noise_suppression: true, studio: true, voice: q.get('voice') ?? 'natural', voice_pitch: Number(q.get('pitch') ?? 0), voice_formant: 0,
       voice_intensity: 100, buffer: 'balanced', output_device: null, autostart: false,
       close_to_tray: true, theme: q.get('theme') ?? 'system', lang: q.get('lang') ?? 'auto',
     },

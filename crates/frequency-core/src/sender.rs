@@ -23,6 +23,9 @@ const ATTEMPT: Duration = Duration::from_millis(2000);
 const MAX_WAIT: Duration = Duration::from_secs(5);
 /// Frames sent after muting, the first one fading out.
 const MUTE_FRAMES: u8 = 3;
+/// Every frame is sent again this many frames later, in case the first was lost.
+/// Wi-Fi loses packets in bursts, so not right away; the PC's buffer covers it.
+const REPEAT_AFTER: usize = 2;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KnownPc {
@@ -100,6 +103,15 @@ struct Link {
     seq: u32,
     /// Frames still to send after a mute.
     fading: u8,
+    /// The last frames sent, to repeat them.
+    sent: [Option<Sent>; REPEAT_AFTER],
+}
+
+#[derive(Clone, Copy)]
+struct Sent {
+    seq: u32,
+    muted: bool,
+    samples: [i16; FRAME],
 }
 
 impl Link {
@@ -108,6 +120,25 @@ impl Link {
         if let Some(len) = self.session.seal_message(message, &mut packet) {
             let _ = self.socket.send_to(&packet[..len], self.address);
         }
+    }
+
+    fn send_audio(&mut self, frame: &Sent) {
+        let mut packet = [0; MAX_PACKET];
+        if let Some(len) = self.session.seal_audio(frame.seq, frame.muted, &frame.samples, &mut packet) {
+            let _ = self.socket.send_to(&packet[..len], self.address);
+        }
+    }
+
+    /// Sends a frame, or nothing new, and repeats the one that is due.
+    fn stream(&mut self, frame: Option<Sent>) {
+        if let Some(frame) = &frame {
+            self.send_audio(frame);
+        }
+        if let Some(due) = self.sent[0] {
+            self.send_audio(&due);
+        }
+        self.sent.rotate_left(1);
+        self.sent[REPEAT_AFTER - 1] = frame;
     }
 }
 
@@ -139,10 +170,9 @@ impl Sender {
             let seq = link.seq;
             // The count follows the microphone's clock even while muted.
             link.seq = seq.wrapping_add(1);
-            let mut packet = [0; MAX_PACKET];
-            let len = if !muted {
+            let frame = if !muted {
                 link.fading = MUTE_FRAMES;
-                link.session.seal_audio(seq, false, samples, &mut packet)
+                Some(Sent { seq, muted: false, samples: *samples })
             } else if link.fading > 0 {
                 let mut faded = [0; FRAME];
                 if link.fading == MUTE_FRAMES {
@@ -151,13 +181,11 @@ impl Sender {
                     }
                 }
                 link.fading -= 1;
-                link.session.seal_audio(seq, true, &faded, &mut packet)
+                Some(Sent { seq, muted: true, samples: faded })
             } else {
                 None
             };
-            if let Some(len) = len {
-                let _ = link.socket.send_to(&packet[..len], link.address);
-            }
+            link.stream(frame);
         }
         if muted { -100.0 } else { to_db(f32::from(peak) / 32768.0) }
     }
@@ -355,7 +383,14 @@ impl Shared {
                 continue;
             };
             let session = handshake.finish(hello.session).map_err(io::Error::other)?;
-            let mut link = Link { session, socket: Arc::new(socket), address: from, seq: 0, fading: 0 };
+            let mut link = Link {
+                session,
+                socket: Arc::new(socket),
+                address: from,
+                seq: 0,
+                fading: 0,
+                sent: [None; REPEAT_AFTER],
+            };
             // The first packet proves to the PC who we are.
             link.send(&Message::Ping(self.ping(0)));
             *self.link() = Some(link);

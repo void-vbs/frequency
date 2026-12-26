@@ -244,6 +244,7 @@ export class HomeView {
       onclick: () => { this.gain.value = '0'; this.gain.focus(); this.saveGain(); },
     }, icon('refresh'));
     this.noise = toggle({ label: t('noise.label'), help: t('noise.help'), onchange: (on) => this.app.saveSettings({ noise_suppression: on }) });
+    this.studio = toggle({ label: t('studio.label'), help: t('studio.help'), onchange: (on) => this.app.saveSettings({ studio: on }) });
     this.voiceIcon = icon('mic');
     this.voiceName = h('p', { class: 'row-label' });
     this.voiceHelp = h('p', { class: 'help' });
@@ -255,7 +256,7 @@ export class HomeView {
         h('div', { class: 'gain-head' }, h('label', { for: 'gain', class: 'row-label' }, t('gain.label')), this.gainReset, this.gainValue),
         this.gain,
         h('div', { class: 'gain-scale', 'aria-hidden': 'true' }, Array.from({ length: 9 }, () => h('span')))),
-      this.noise.el);
+      this.noise.el, this.studio.el);
   }
 
   saveGain() {
@@ -370,6 +371,7 @@ export class HomeView {
       text(this.voiceHelp, t(fails ? 'voices.label_fails' : 'voices.label'));
       this.el.classList.toggle('has-voice', voice.id !== 'natural' && !fails);
       this.noise.set(state.settings.noise_suppression);
+      this.studio.set(state.settings.studio);
       this.updateQuality(state.stats);
       this.updateUse(state);
     }

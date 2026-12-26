@@ -208,7 +208,7 @@ fn pairs_and_streams_through_a_bad_network() {
     let stats = snapshot.stats.unwrap();
     // Generous, since a busy build machine adds its own hiccups.
     assert!(median > 40.0);
-    assert!(stats.loss_pct < 5.0);
+    assert!(stats.loss_pct < 1.0, "every frame is sent twice");
     assert!(snapshot.latency_ms > 20.0 && snapshot.latency_ms < 180.0);
     assert!((snapshot.levels.peak_db + 6.2).abs() < 1.5);
     assert!(sender.rtt_ms().is_some());

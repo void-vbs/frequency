@@ -2,8 +2,11 @@
 
 pub mod chain;
 pub mod conceal;
+#[cfg(feature = "deep")]
+pub mod deep;
 pub mod jitter;
 pub mod output;
+pub mod polish;
 pub mod recorder;
 pub mod resample;
 pub mod voice;

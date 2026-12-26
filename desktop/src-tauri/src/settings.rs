@@ -50,6 +50,8 @@ pub enum Lang {
 pub struct Settings {
     pub gain_db: f32,
     pub noise_suppression: bool,
+    /// Evens the volume and gives the voice the sound of a studio.
+    pub studio: bool,
     pub voice: Preset,
     /// Semitones on top of the voice's own.
     pub voice_pitch: f32,
@@ -68,7 +70,8 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             gain_db: 0.0,
-            noise_suppression: false,
+            noise_suppression: true,
+            studio: true,
             voice: Preset::Natural,
             voice_pitch: 0.0,
             voice_formant: 0.0,
@@ -138,7 +141,14 @@ impl Store {
     }
 
     pub fn settings(&self) -> Settings {
-        self.read("settings.json").unwrap_or_default()
+        let Some(saved) = self.read::<Value>("settings.json") else { return Settings::default() };
+        let before_studio = saved.get("studio").is_none();
+        let mut settings: Settings = serde_json::from_value(saved).unwrap_or_default();
+        if before_studio {
+            // That gain made up for a quiet phone, which `studio` now does better.
+            settings.gain_db = 0.0;
+        }
+        settings
     }
 
     pub fn save_settings(&self, settings: &Settings) -> io::Result<()> {
@@ -266,6 +276,8 @@ mod tests {
         store.save_phones(&phones).unwrap();
         assert_eq!(store.phones(), phones);
 
+        std::fs::write(folder.join("settings.json"), r#"{"gain_db": 10, "lang": "es"}"#).unwrap();
+        assert_eq!(store.settings(), Settings { lang: Lang::Es, ..Settings::default() }, "from version 0.2");
         std::fs::write(folder.join("settings.json"), "{broken").unwrap();
         assert_eq!(store.settings(), Settings::default());
         std::fs::write(folder.join("identity.bin"), "broken").unwrap();

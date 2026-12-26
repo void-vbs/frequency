@@ -6,7 +6,7 @@
 
 [English below](#english)
 
-> **Versión 0.2.0, prototipo.** Probada con un teléfono simulado, todavía no con teléfonos reales. Si algo falla, cuéntalo en [Issues](../../issues).
+> **Versión 0.3.0, prototipo.** La versión anterior se probó con un teléfono real y Discord, en una sola PC. Si algo falla, cuéntalo en [Issues](../../issues).
 
 ## Instalación rápida
 
@@ -34,9 +34,11 @@ Solo se hace una vez. Después se reconectan sin código.
 
 ### 4. Úsalo
 
-En Discord, OBS, Zoom o el programa que uses, elige **Frequency (VB-Audio Virtual Cable)** como micrófono.
+En Discord, OBS, Zoom o el programa que uses, elige **Frequency** como micrófono. Según el programa, el nombre aparece como «VB-Audio Virtual Cable (Frequency)».
 
-Si todavía aparece como **CABLE Output**, es el mismo micrófono. Para cambiarle el nombre, abre **Ajustes** en la PC y pulsa **Mostrar como «Frequency»**. Ahí mismo puedes restaurar el original, y al desinstalar Frequency se restaura solo.
+En Discord, apaga la supresión de ruido y el control automático de ganancia: Frequency ya hace las dos cosas, y juntas pueden cortar la voz.
+
+El instalador le pone ese nombre. Si todavía aparece como **CABLE Output**, es el mismo micrófono: abre **Ajustes** en la PC y pulsa **Mostrar como «Frequency»**. Ahí mismo puedes restaurar el original, y al desinstalar Frequency se restaura solo.
 
 ## Si algo no funciona
 
@@ -53,7 +55,8 @@ Si todavía aparece como **CABLE Output**, es el mismo micrófono. Para cambiarl
 
 - Audio sin comprimir: 48 kHz, 16 bits, mono.
 - Corrección de la diferencia entre los relojes del teléfono y la PC, para evitar cortes con el tiempo.
-- Supresión de ruido opcional (RNNoise), que se procesa en tu PC.
+- Supresión de ruido con una red neuronal (DeepFilterNet3), que quita también el teclado. Se procesa en tu PC.
+- Sonido de estudio: iguala tu volumen, quita graves molestos y da claridad.
 - Cambiador de voz con doce efectos y, si las descargas, cuatro voces con IA en español e inglés. Se procesa en tu PC y no usa la tarjeta gráfica.
 - El audio va cifrado con el protocolo [Noise](https://noiseprotocol.org/), y solo se conectan los teléfonos que vinculaste con el QR.
 - Todo ocurre en tu red local. No hay servidores, cuentas, anuncios ni telemetría. Solo se conecta a internet, a GitHub, si pides descargar las voces con IA.
@@ -91,7 +94,7 @@ You need 64-bit Windows 10 or 11, a phone with Android 8 or later, and both on t
 1. **PC:** download `Frequency-Setup-…-x64.exe` from [Releases](../../releases/latest) and run it. The installer is not code-signed yet, so Windows may warn you: choose **More info**, then **Run anyway**. Accept installing VB-CABLE and restart if asked. Then mark your network as **Private** in **Settings > Network & internet**, or Windows will block the phone.
 2. **Phone:** download `Frequency-….apk` from [Releases](../../releases/latest), open it and allow the installation.
 3. **Connect:** open Frequency on the PC and scan its QR code with the phone app. You only do this once.
-4. **Use it:** choose **Frequency (VB-Audio Virtual Cable)** as the microphone in Discord, OBS, Zoom or any other program. If it still reads **CABLE Output**, it is the same microphone: choose **Show as “Frequency”** in the PC app's Settings to rename it. You can restore the original name there, and uninstalling Frequency restores it too.
+4. **Use it:** choose **Frequency** as the microphone in Discord, OBS, Zoom or any other program (some show it as “VB-Audio Virtual Cable (Frequency)”). In Discord, turn off noise suppression and automatic gain control, because Frequency already does both. If it still reads **CABLE Output**, it is the same microphone: choose **Show as “Frequency”** in the PC app's Settings to rename it. You can restore the original name there, and uninstalling Frequency restores it too.
 
 **The phone can't find the PC?** Mark your Wi-Fi as a **Private network** in Windows settings, and check that you are not on a guest network or a VPN. **No sound from your speakers after installing?** Choose your speakers again in the Windows sound settings.
 

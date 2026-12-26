@@ -721,6 +721,7 @@ fn address() -> SocketAddr {
 fn apply(receiver: &Receiver, settings: &Settings) {
     receiver.set_gain_db(settings.gain_db);
     receiver.set_noise_suppression(settings.noise_suppression);
+    receiver.set_studio(settings.studio);
     receiver.set_voice(settings.voice_settings());
     receiver.set_buffer(settings.buffer.into());
 }

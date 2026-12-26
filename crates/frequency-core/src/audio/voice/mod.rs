@@ -3,7 +3,7 @@
 //! Everything is allocated when it is created. Changing voice runs the old and
 //! the new one together for a moment and fades between them.
 
-mod effects;
+pub(crate) mod effects;
 mod neural;
 mod shift;
 

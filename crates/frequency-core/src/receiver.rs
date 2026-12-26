@@ -1,6 +1,8 @@
 //! The PC's side: answers phones, decrypts, and turns frames into sound.
 
 use crate::audio::chain::{Chain, Levels};
+#[cfg(feature = "deep")]
+use crate::audio::deep::Deep;
 use crate::audio::jitter::{BufferMode, Playout, Stats};
 use crate::audio::output::{self, OutputFeed, OutputQueue};
 use crate::audio::recorder::Recorder;
@@ -109,6 +111,9 @@ pub struct PairingOffer {
 pub struct Receiver {
     shared: Arc<Shared>,
     threads: Vec<JoinHandle<()>>,
+    /// What its thread starts with. Nothing once it has started.
+    #[cfg(feature = "deep")]
+    deep_hook: Mutex<Option<Option<ThreadHook>>>,
 }
 
 struct Shared {
@@ -162,17 +167,25 @@ struct AudioReport {
     levels: Levels,
     stats: Stats,
     device_ms: f32,
-    voice_ms: f32,
+    added_ms: f32,
     voice_too_slow: bool,
     underruns: u32,
 }
 
 enum AudioMessage {
-    Frame { seq: u32, muted: bool, samples: Box<[f32; FRAME]>, at: Instant },
+    Frame {
+        seq: u32,
+        muted: bool,
+        samples: Box<[f32; FRAME]>,
+        at: Instant,
+    },
     Stream(bool),
     Mode(BufferMode),
     Gain(f32),
     NoiseSuppression(bool),
+    Studio(bool),
+    #[cfg(feature = "deep")]
+    Deep(Box<Deep>),
     Voice(VoiceSettings),
     Neural(Option<Box<Neural>>),
     Muted(bool),
@@ -212,7 +225,12 @@ impl Receiver {
                 run();
             })
         };
-        let mut receiver = Self { shared: shared.clone(), threads: Vec::new() };
+        let mut receiver = Self {
+            shared: shared.clone(),
+            threads: Vec::new(),
+            #[cfg(feature = "deep")]
+            deep_hook: Mutex::new(Some(hook.clone())),
+        };
         let network = shared.clone();
         receiver.threads.push(spawn("frequency-net", Box::new(move || network.listen()))?);
         receiver.threads.push(spawn("frequency-audio", Box::new(move || process_audio(&shared, &messages)))?);
@@ -299,6 +317,32 @@ impl Receiver {
 
     pub fn set_noise_suppression(&self, on: bool) {
         self.shared.tell_audio(AudioMessage::NoiseSuppression(on));
+        #[cfg(feature = "deep")]
+        if on {
+            self.load_deep();
+        }
+    }
+
+    /// Loads the better filter the first time it is needed.
+    #[cfg(feature = "deep")]
+    fn load_deep(&self) {
+        let Some(hook) = self.deep_hook.lock().unwrap_or_else(|e| e.into_inner()).take() else { return };
+        // Not all of `shared`, which would keep the port taken while it loads.
+        let audio = self.shared.audio.clone();
+        // Without that thread, RNNoise goes on.
+        let _ = std::thread::Builder::new().name("frequency-noise".into()).spawn(move || {
+            if let Some(hook) = hook {
+                hook();
+            }
+            Deep::serve(|deep| {
+                let _ = audio.send(AudioMessage::Deep(Box::new(deep)));
+            });
+        });
+    }
+
+    /// Evens the volume and gives the voice the sound of a studio.
+    pub fn set_studio(&self, on: bool) {
+        self.shared.tell_audio(AudioMessage::Studio(on));
     }
 
     /// Voices that need a neural network, once their file is read.
@@ -361,7 +405,7 @@ impl Receiver {
             stats: connected.then_some(report.stats),
             // Frame being filled, trip, buffer, voice changer and the device's own block.
             voice_too_slow: report.voice_too_slow,
-            latency_ms: 10.0 + rtt / 2.0 + report.stats.buffered_ms + report.voice_ms + report.device_ms,
+            latency_ms: 10.0 + rtt / 2.0 + report.stats.buffered_ms + report.added_ms + report.device_ms,
             levels: report.levels,
         }
     }
@@ -693,6 +737,9 @@ fn process_audio(shared: &Shared, messages: &mpsc::Receiver<AudioMessage>) {
                 Ok(AudioMessage::Mode(mode)) => playout.set_mode(mode),
                 Ok(AudioMessage::Gain(db)) => chain.set_gain_db(db),
                 Ok(AudioMessage::NoiseSuppression(on)) => chain.set_noise_suppression(on),
+                #[cfg(feature = "deep")]
+                Ok(AudioMessage::Deep(deep)) => chain.set_deep(deep),
+                Ok(AudioMessage::Studio(on)) => chain.set_studio(on),
                 Ok(AudioMessage::Voice(settings)) => chain.set_voice(settings),
                 Ok(AudioMessage::Neural(neural)) => chain.set_neural(neural),
                 Ok(AudioMessage::Muted(muted)) => chain.set_muted(muted),
@@ -749,7 +796,7 @@ fn process_audio(shared: &Shared, messages: &mpsc::Receiver<AudioMessage>) {
             report.levels = if active { chain.meter.take() } else { Levels::default() };
             report.stats = playout.stats();
             report.device_ms = queue.as_ref().map_or(0.0, OutputQueue::block_ms);
-            report.voice_ms = chain.voice_ms();
+            report.added_ms = chain.delay_ms();
             report.voice_too_slow = chain.voice_too_slow();
             report.underruns = queue.as_ref().map_or(0, OutputQueue::underruns);
         }

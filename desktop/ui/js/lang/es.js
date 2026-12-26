@@ -45,7 +45,9 @@ export default {
   'gain.label': 'Volumen del micrófono',
   'gain.reset': 'Volver a 0 dB',
   'noise.label': 'Reducir ruido de fondo',
-  'noise.help': 'Quita ventiladores y teclado. Apágalo si quieres tu voz lo más natural posible.',
+  'noise.help': 'Quita teclado, clics y ventiladores.',
+  'studio.label': 'Sonido de estudio',
+  'studio.help': 'Iguala tu volumen, quita graves molestos y da más claridad.',
 
   // Voice changer
   'voices.title': 'Voces',
@@ -128,7 +130,7 @@ export default {
   // How to use
   'use.title': 'Úsalo en tus programas',
   'use.pick': 'Elige este micrófono:',
-  'use.discord': 'En Discord: Ajustes de usuario, Voz y video, Dispositivo de entrada.',
+  'use.discord': 'En Discord: Ajustes de usuario, Voz y video, Dispositivo de entrada. Ahí mismo, apaga la supresión de ruido y el control automático de ganancia, porque Frequency ya lo hace y juntos pueden cortar la voz.',
   'use.obs': 'En OBS: Configuración, Audio, Audio de micrófono/auxiliar.',
   'use.zoom': 'En Zoom: Configuración, Audio, Micrófono.',
   'use.other': 'En otros programas: busca la opción de micrófono o dispositivo de entrada.',
@@ -220,7 +222,7 @@ export default {
   'set.feedback_warn': 'Si usas altavoces, puede haber eco cerca del teléfono.',
   'set.mic': 'Nombre del micrófono en otros programas',
   'set.mic_help': 'Cámbialo para reconocerlo en Discord u OBS. Windows te pedirá permiso.',
-  'set.mic_renamed_help': 'Es el micrófono de VB-CABLE, que se llamaba CABLE Output. Windows te pedirá permiso para restaurarlo.',
+  'set.mic_renamed_help': 'Discord lo muestra como «Frequency». Es el micrófono de VB-CABLE, que se llamaba CABLE Output. Windows te pedirá permiso para restaurarlo.',
   'set.mic_missing': 'Aparecerá aquí cuando VB-CABLE esté instalado. Quizá tengas que reiniciar la computadora.',
   'set.mic_rename': 'Mostrar como «Frequency»',
   'set.mic_restore': 'Restaurar nombre original',

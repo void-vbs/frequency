@@ -1,7 +1,8 @@
 //! The name of VB-CABLE's microphone, the one people pick in Discord or OBS.
 //!
-//! Only the first half of the name changes ("CABLE Output"), as the Sound
-//! control panel allows by hand. The half in brackets is the driver's.
+//! Windows shows it as "CABLE Output (VB-Audio Virtual Cable)": the endpoint and,
+//! in brackets, its adapter. Discord puts the adapter first and larger, so
+//! "Frequency" goes there and VB-Audio's name stays as that of the endpoint.
 
 use crate::system;
 use std::mem::ManuallyDrop;
@@ -24,13 +25,18 @@ use windows::Win32::System::Com::{
 };
 use windows::Win32::System::Variant::{VT_EMPTY, VT_LPWSTR};
 use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
-use windows::core::{HSTRING, PWSTR};
+use windows::core::{GUID, HSTRING, PWSTR};
 
 const OUR_NAME: &str = "Frequency";
 /// From VB-CABLE's .inf file, for when the name it had is not known.
 const ORIGINAL_NAME: &str = "CABLE Output";
 const ADAPTER: &str = "VB-Audio Virtual Cable";
 const HARDWARE_ID: &str = "VBAudioVACWDM";
+/// Where Windows keeps `PKEY_DeviceInterface_FriendlyName` of an endpoint.
+const STORED_ADAPTER: PROPERTYKEY =
+    PROPERTYKEY { fmtid: GUID::from_u128(0xb3f8fa53_0004_438e_9003_51a46e139bfc), pid: 6 };
+/// Noted next to the original names when somebody asks for them back.
+const KEEP_ORIGINAL: &str = "keep";
 
 /// Makes the program do one of the tasks below and end, with no window.
 const ARGUMENT: &str = "--microphone-name=";
@@ -38,14 +44,20 @@ const ARGUMENT: &str = "--microphone-name=";
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Task {
     Rename,
+    /// Like `Rename`, unless somebody asked for the original name before.
+    Install,
     Restore,
     /// Like `Restore`, but leaves alone a name that Frequency did not set.
     Uninstall,
 }
 
 impl Task {
-    const ALL: [(Self, &str); 3] =
-        [(Self::Rename, "frequency"), (Self::Restore, "original"), (Self::Uninstall, "uninstall")];
+    const ALL: [(Self, &str); 4] = [
+        (Self::Rename, "frequency"),
+        (Self::Install, "install"),
+        (Self::Restore, "original"),
+        (Self::Uninstall, "uninstall"),
+    ];
 
     pub fn argument(self) -> String {
         let word = Self::ALL.iter().find(|(task, _)| *task == self).map_or("", |(_, word)| word);
@@ -97,21 +109,42 @@ struct Endpoint {
 }
 
 impl Endpoint {
-    /// VB-Audio has more cables, with other adapter names.
-    fn is_cable(&self) -> bool {
-        // Windows puts "2- " in front when a device was installed again.
-        let adapter = match self.adapter.split_once("- ") {
+    /// Windows puts "2- " in front when a device was installed again.
+    fn plain_adapter(&self) -> &str {
+        match self.adapter.split_once("- ") {
             Some((number, rest)) if !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()) => rest,
             _ => &self.adapter,
-        };
-        adapter == ADAPTER && self.hardware_id.as_ref().is_none_or(|id| id.eq_ignore_ascii_case(HARDWARE_ID))
+        }
     }
+
+    /// VB-Audio has more cables, with other adapter names.
+    fn is_cable(&self) -> bool {
+        let ours = |id: &String| id.eq_ignore_ascii_case(HARDWARE_ID);
+        match self.plain_adapter() {
+            ADAPTER => self.hardware_id.as_ref().is_none_or(ours),
+            OUR_NAME => self.hardware_id.as_ref().is_some_and(ours),
+            _ => false,
+        }
+    }
+
+    fn is_renamed(&self) -> bool {
+        self.adapter == OUR_NAME
+    }
+
+    /// As version 0.2 left it, with our name on the endpoint.
+    fn is_renamed_before(&self) -> bool {
+        !self.is_renamed() && self.description == OUR_NAME
+    }
+}
+
+fn adapter_note(id: &str) -> String {
+    format!("{id}#adapter")
 }
 
 /// What the tasks need from Windows.
 trait Microphones {
     fn list(&self) -> Option<Vec<Endpoint>>;
-    fn set_description(&mut self, id: &str, name: &str) -> bool;
+    fn set_names(&mut self, id: &str, description: &str, adapter: &str) -> bool;
     /// The name an endpoint had before Frequency changed it.
     fn original(&self, id: &str) -> Option<String>;
     fn remember(&mut self, id: &str, name: &str) -> bool;
@@ -130,45 +163,75 @@ fn choose(endpoints: &[Endpoint]) -> Option<&Endpoint> {
 fn perform(task: Task, windows: &mut impl Microphones) -> Result<(), Problem> {
     let endpoints = windows.list().ok_or(Problem::Failed)?;
     match task {
-        Task::Rename => {
+        Task::Install if windows.original(KEEP_ORIGINAL).is_some() => Ok(()),
+        Task::Rename | Task::Install => {
             let endpoint = choose(&endpoints).ok_or(Problem::Missing)?;
-            if endpoint.description == OUR_NAME {
+            windows.forget(KEEP_ORIGINAL);
+            if endpoint.is_renamed() {
                 return Ok(());
             }
-            // First the note, so that no change is left without its way back.
-            if !windows.remember(&endpoint.id, &endpoint.description) {
+            let noted = windows.original(&endpoint.id).is_some();
+            let description =
+                if endpoint.is_renamed_before() { ORIGINAL_NAME } else { &endpoint.description };
+            // First the notes, so that no change is left without its way back.
+            if !(endpoint.is_renamed_before() && noted || windows.remember(&endpoint.id, description))
+                || !windows.remember(&adapter_note(&endpoint.id), &endpoint.adapter)
+            {
                 return Err(Problem::Failed);
             }
-            if !windows.set_description(&endpoint.id, OUR_NAME) {
-                windows.forget(&endpoint.id);
+            if !windows.set_names(&endpoint.id, ADAPTER, OUR_NAME) {
+                windows.set_names(&endpoint.id, &endpoint.description, &endpoint.adapter);
+                windows.forget(&adapter_note(&endpoint.id));
+                if !endpoint.is_renamed_before() {
+                    windows.forget(&endpoint.id);
+                }
                 return Err(Problem::Failed);
             }
             Ok(())
         }
         Task::Restore => {
             let endpoint = choose(&endpoints).ok_or(Problem::Missing)?;
-            // Somebody may have given it another name since then.
-            if endpoint.description == OUR_NAME {
-                let name = windows.original(&endpoint.id).unwrap_or_else(|| ORIGINAL_NAME.into());
-                if !windows.set_description(&endpoint.id, &name) {
-                    return Err(Problem::Failed);
-                }
-            }
-            windows.forget(&endpoint.id);
+            restore(endpoint, windows)?;
+            // Not worth failing for: the next installation would only rename it again.
+            windows.remember(KEEP_ORIGINAL, "1");
             Ok(())
         }
         Task::Uninstall => {
             let mut result = Ok(());
-            for endpoint in endpoints.iter().filter(|e| e.is_cable() && e.description == OUR_NAME) {
-                let Some(name) = windows.original(&endpoint.id) else { continue };
-                if !windows.set_description(&endpoint.id, &name) {
-                    result = Err(Problem::Failed);
+            for endpoint in endpoints.iter().filter(|e| e.is_cable()) {
+                if windows.original(&endpoint.id).is_some() {
+                    result = restore(endpoint, windows).and(result);
                 }
             }
             windows.forget_all();
             result
         }
     }
+}
+
+fn restore(endpoint: &Endpoint, windows: &mut impl Microphones) -> Result<(), Problem> {
+    let (id, note) = (&endpoint.id, adapter_note(&endpoint.id));
+    let renamed = endpoint.is_renamed();
+    // Somebody may have given it another name since then, which stays.
+    let ours = if renamed { endpoint.description == ADAPTER } else { endpoint.description == OUR_NAME };
+    if renamed || ours {
+        let description = match windows.original(id) {
+            _ if !ours => endpoint.description.clone(),
+            Some(name) => name,
+            None => ORIGINAL_NAME.into(),
+        };
+        let adapter = if renamed {
+            windows.original(&note).unwrap_or_else(|| ADAPTER.into())
+        } else {
+            endpoint.adapter.clone()
+        };
+        if !windows.set_names(id, &description, &adapter) {
+            return Err(Problem::Failed);
+        }
+    }
+    windows.forget(id);
+    windows.forget(&note);
+    Ok(())
 }
 
 /// Runs a task, which needs administrator rights, and returns the exit code.
@@ -178,7 +241,7 @@ pub fn run(task: Task) -> u32 {
         let mut result = perform(task, &mut Windows);
         // Right after installing the driver, Windows takes a moment to add it.
         for _ in 0..5 {
-            if task != Task::Rename || result != Err(Problem::Missing) {
+            if !matches!(task, Task::Rename | Task::Install) || result != Err(Problem::Missing) {
                 break;
             }
             std::thread::sleep(Duration::from_secs(1));
@@ -198,7 +261,7 @@ pub fn run(task: Task) -> u32 {
 pub fn microphone() -> Option<CableMic> {
     let endpoints = Windows.list()?;
     let endpoint = choose(&endpoints)?;
-    Some(CableMic { name: endpoint.full_name.clone(), renamed: endpoint.description == OUR_NAME })
+    Some(CableMic { name: endpoint.full_name.clone(), renamed: endpoint.is_renamed() })
 }
 
 struct Windows;
@@ -209,9 +272,9 @@ impl Microphones for Windows {
         list().ok()
     }
 
-    fn set_description(&mut self, id: &str, name: &str) -> bool {
+    fn set_names(&mut self, id: &str, description: &str, adapter: &str) -> bool {
         let _com = Com::start();
-        set_description(id, name).is_ok()
+        set_names(id, description, adapter).is_ok()
     }
 
     fn original(&self, id: &str) -> Option<String> {
@@ -280,8 +343,28 @@ fn list() -> windows::core::Result<Vec<Endpoint>> {
 }
 
 /// Windows lets administrators open the store for writing.
-fn set_description(id: &str, name: &str) -> windows::core::Result<()> {
-    let text = HSTRING::from(name);
+fn set_names(id: &str, description: &str, adapter: &str) -> windows::core::Result<()> {
+    // SAFETY: the callers have started COM on this thread.
+    unsafe {
+        let device = enumerator()?.GetDevice(&HSTRING::from(id))?;
+        let store = device.OpenPropertyStore(STGM_READWRITE)?;
+        write(&store, &STORED_ADAPTER, adapter)?;
+        write(&store, &PKEY_Device_DeviceDesc, description)?;
+        store.Commit()?;
+        drop(store);
+        // Trust what can be read back, not the lack of an error.
+        let store = device.OpenPropertyStore(STGM_READ)?;
+        let is = |key, name| read(&store, key).as_deref() == Some(name);
+        if is(&PKEY_Device_DeviceDesc, description) && is(&PKEY_DeviceInterface_FriendlyName, adapter) {
+            Ok(())
+        } else {
+            Err(E_FAIL.into())
+        }
+    }
+}
+
+fn write(store: &IPropertyStore, key: &PROPERTYKEY, text: &str) -> windows::core::Result<()> {
+    let text = HSTRING::from(text);
     // Never dropped, since that would free `text` a second time. The pointer is
     // mutable only because of the type: nothing writes through it.
     let value = ManuallyDrop::new(PROPVARIANT {
@@ -295,21 +378,8 @@ fn set_description(id: &str, name: &str) -> windows::core::Result<()> {
             }),
         },
     });
-    // SAFETY: `value` points to `text`, which outlives the calls.
-    unsafe {
-        let device = enumerator()?.GetDevice(&HSTRING::from(id))?;
-        let store = device.OpenPropertyStore(STGM_READWRITE)?;
-        store.SetValue(&PKEY_Device_DeviceDesc, &*value)?;
-        store.Commit()?;
-        drop(store);
-        // Trust what can be read back, not the lack of an error.
-        let store = device.OpenPropertyStore(STGM_READ)?;
-        if read(&store, &PKEY_Device_DeviceDesc).as_deref() == Some(name) {
-            Ok(())
-        } else {
-            Err(E_FAIL.into())
-        }
-    }
+    // SAFETY: `value` points to `text`, which outlives the call.
+    unsafe { store.SetValue(key, &*value) }
 }
 
 fn read(store: &IPropertyStore, key: &PROPERTYKEY) -> Option<String> {
@@ -354,9 +424,10 @@ mod tests {
         fn list(&self) -> Option<Vec<Endpoint>> {
             (!self.broken).then(|| self.endpoints.clone())
         }
-        fn set_description(&mut self, id: &str, name: &str) -> bool {
+        fn set_names(&mut self, id: &str, description: &str, adapter: &str) -> bool {
             if !self.read_only {
-                self.endpoints.iter_mut().find(|e| e.id == id).unwrap().description = name.into();
+                let endpoint = self.endpoints.iter_mut().find(|e| e.id == id).unwrap();
+                (endpoint.description, endpoint.adapter) = (description.into(), adapter.into());
             }
             !self.read_only
         }
@@ -390,9 +461,12 @@ mod tests {
         endpoint(id, ORIGINAL_NAME, ADAPTER, Some(HARDWARE_ID))
     }
 
-    fn names(fake: &Fake) -> Vec<&str> {
-        fake.endpoints.iter().map(|e| e.description.as_str()).collect()
+    fn names(fake: &Fake) -> Vec<String> {
+        fake.endpoints.iter().map(|e| format!("{} ({})", e.description, e.adapter)).collect()
     }
+
+    const OURS: &str = "VB-Audio Virtual Cable (Frequency)";
+    const THEIRS: &str = "CABLE Output (VB-Audio Virtual Cable)";
 
     #[test]
     fn only_vb_cable_is_recognised() {
@@ -400,10 +474,12 @@ mod tests {
             cable("a"),
             endpoint("a", "CABLE Output", ADAPTER, None),
             endpoint("a", "Whatever", "2- VB-Audio Virtual Cable", Some("vbaudiovacwdm")),
+            endpoint("a", ADAPTER, OUR_NAME, Some(HARDWARE_ID)),
         ] {
             assert!(good.is_cable(), "{good:?}");
         }
         for bad in [
+            endpoint("a", ADAPTER, OUR_NAME, None),
             endpoint("a", "CABLE-A Output", "VB-Audio Cable A", None),
             endpoint("a", "Hi-Fi Cable Output", "VB-Audio Hi-Fi Cable", None),
             endpoint("a", "Voicemeeter Out B1", "VB-Audio Voicemeeter VAIO", None),
@@ -433,19 +509,40 @@ mod tests {
         let mut fake = Fake {
             endpoints: vec![
                 endpoint("mic", "Micrófono", "WO Mic Device", Some(r"Root\WOMic")),
-                endpoint("cable", "Mi micrófono", ADAPTER, None),
-                endpoint("a", "CABLE-A Output", "VB-Audio Cable A", None),
+                endpoint("cable", "Mi micrófono", "2- VB-Audio Virtual Cable", Some(HARDWARE_ID)),
             ],
             ..Fake::default()
         };
-        // Twice: the second one must not take "Frequency" for the original.
+        // Twice: the second one must not take our names for the original ones.
         for _ in 0..2 {
-            assert_eq!(perform(Task::Rename, &mut fake), Ok(()));
-            assert_eq!(names(&fake), ["Micrófono", "Frequency", "CABLE-A Output"]);
+            assert_eq!(perform(Task::Install, &mut fake), Ok(()));
+            assert_eq!(names(&fake), ["Micrófono (WO Mic Device)", OURS]);
         }
         assert_eq!(perform(Task::Restore, &mut fake), Ok(()));
-        assert_eq!(names(&fake), ["Micrófono", "Mi micrófono", "CABLE-A Output"]);
-        assert!(fake.originals.is_empty());
+        let restored = ["Micrófono (WO Mic Device)", "Mi micrófono (2- VB-Audio Virtual Cable)"];
+        assert_eq!(names(&fake), restored);
+        // Whoever asked for the original keeps it after updating.
+        assert_eq!(perform(Task::Install, &mut fake), Ok(()));
+        assert_eq!(names(&fake), restored);
+        assert_eq!(perform(Task::Rename, &mut fake), Ok(()));
+        assert_eq!(perform(Task::Install, &mut fake), Ok(()));
+        assert_eq!(names(&fake)[1], OURS);
+    }
+
+    #[test]
+    fn updates_the_name_of_version_0_2() {
+        for noted in [true, false] {
+            let mut fake = Fake { endpoints: vec![cable("cable")], ..Fake::default() };
+            fake.endpoints[0].description = OUR_NAME.into();
+            if noted {
+                fake.remember("cable", "Podcast");
+            }
+            assert_eq!(perform(Task::Install, &mut fake), Ok(()));
+            assert_eq!(names(&fake), [OURS]);
+            assert_eq!(perform(Task::Uninstall, &mut fake), Ok(()));
+            let original = if noted { "Podcast (VB-Audio Virtual Cable)" } else { THEIRS };
+            assert_eq!(names(&fake), [original]);
+        }
     }
 
     #[test]
@@ -453,14 +550,14 @@ mod tests {
         let mut fake = Fake { endpoints: vec![cable("cable")], ..Fake::default() };
         fake.endpoints[0].description = OUR_NAME.into();
         assert_eq!(perform(Task::Uninstall, &mut fake), Ok(()));
-        assert_eq!(names(&fake), [OUR_NAME], "typed by hand, so it stays");
+        assert_eq!(names(&fake), ["Frequency (VB-Audio Virtual Cable)"], "typed by hand, so it stays");
         assert_eq!(perform(Task::Restore, &mut fake), Ok(()));
-        assert_eq!(names(&fake), [ORIGINAL_NAME], "asked for with the button");
+        assert_eq!(names(&fake), [THEIRS], "asked for with the button");
 
         perform(Task::Rename, &mut fake).unwrap();
         fake.endpoints[0].description = "Podcast".into();
         assert_eq!(perform(Task::Restore, &mut fake), Ok(()));
-        assert_eq!(names(&fake), ["Podcast"]);
+        assert_eq!(names(&fake), ["Podcast (VB-Audio Virtual Cable)"]);
     }
 
     #[test]
@@ -469,20 +566,20 @@ mod tests {
         perform(Task::Rename, &mut fake).unwrap();
         fake.endpoints[0].state = DEVICE_STATE_NOTPRESENT;
         assert_eq!(perform(Task::Uninstall, &mut fake), Ok(()));
-        assert_eq!(names(&fake), [ORIGINAL_NAME]);
+        assert_eq!(names(&fake), [THEIRS]);
         assert!(fake.originals.is_empty());
         assert_eq!(perform(Task::Uninstall, &mut Fake::default()), Ok(()));
     }
 
     #[test]
     fn problems_leave_everything_as_it_was() {
-        for task in [Task::Rename, Task::Restore] {
+        for task in [Task::Rename, Task::Install, Task::Restore] {
             assert_eq!(perform(task, &mut Fake::default()), Err(Problem::Missing));
             assert_eq!(perform(task, &mut Fake { broken: true, ..Fake::default() }), Err(Problem::Failed));
         }
         let mut fake = Fake { endpoints: vec![cable("cable")], read_only: true, ..Fake::default() };
         assert_eq!(perform(Task::Rename, &mut fake), Err(Problem::Failed));
-        assert_eq!(names(&fake), [ORIGINAL_NAME]);
+        assert_eq!(names(&fake), [THEIRS]);
         assert!(fake.originals.is_empty());
     }
 
@@ -492,8 +589,12 @@ mod tests {
         for (task, _) in Task::ALL {
             let argument = task.argument();
             assert_eq!(Task::from_arguments(["x".into(), argument.clone()].into_iter()), Some(task));
-            // Only the button in Settings asks for `Restore`.
-            assert_eq!(hooks.contains(&argument), task != Task::Restore, "{argument}");
+            // The buttons in Settings ask for the other two.
+            assert_eq!(
+                hooks.contains(&argument),
+                matches!(task, Task::Install | Task::Uninstall),
+                "{argument}"
+            );
         }
         assert_eq!(Task::from_arguments(["--hidden".into()].into_iter()), None);
         assert_eq!(Task::from_arguments(["--microphone-name=x".into()].into_iter()), None);

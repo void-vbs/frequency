@@ -45,7 +45,9 @@ export default {
   'gain.label': 'Microphone volume',
   'gain.reset': 'Back to 0 dB',
   'noise.label': 'Reduce background noise',
-  'noise.help': 'Removes fans and typing. Turn it off for the most natural voice.',
+  'noise.help': 'Removes typing, clicks and fans.',
+  'studio.label': 'Studio sound',
+  'studio.help': 'Evens your volume, removes rumble and adds clarity.',
 
   // Voice changer
   'voices.title': 'Voices',
@@ -128,7 +130,7 @@ export default {
   // How to use
   'use.title': 'Use it in your apps',
   'use.pick': 'Choose this microphone:',
-  'use.discord': 'In Discord: User Settings, Voice & Video, Input Device.',
+  'use.discord': 'In Discord: User Settings, Voice & Video, Input Device. Right there, turn off noise suppression and automatic gain control, because Frequency already does both and together they can cut your voice.',
   'use.obs': 'In OBS: Settings, Audio, Mic/Auxiliary Audio.',
   'use.zoom': 'In Zoom: Settings, Audio, Microphone.',
   'use.other': 'In other apps: look for the microphone or input device option.',
@@ -220,7 +222,7 @@ export default {
   'set.feedback_warn': 'If these are speakers, the phone may pick up an echo.',
   'set.mic': 'Microphone name in other apps',
   'set.mic_help': 'Change it so you recognise it in Discord or OBS. Windows will ask for permission.',
-  'set.mic_renamed_help': 'This is VB-CABLE’s microphone, which was called CABLE Output. Windows will ask for permission to restore it.',
+  'set.mic_renamed_help': 'Discord shows it as “Frequency”. It is VB-CABLE’s microphone, which was called CABLE Output. Windows will ask for permission to restore it.',
   'set.mic_missing': 'It will show up here once VB-CABLE is installed. You may need to restart the computer.',
   'set.mic_rename': 'Show as “Frequency”',
   'set.mic_restore': 'Restore original name',

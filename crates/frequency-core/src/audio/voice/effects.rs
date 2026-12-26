@@ -38,6 +38,16 @@ impl Biquad {
         Self::new([b, -1.0 - cos, b], [1.0 + alpha, -2.0 * cos, 1.0 - alpha])
     }
 
+    pub fn peak(hertz: f32, q: f32, db: f32) -> Self {
+        let gain = 10_f32.powf(db / 40.0);
+        let (sin, cos) = (TAU * hertz / RATE).sin_cos();
+        let alpha = sin / (2.0 * q);
+        Self::new(
+            [1.0 + alpha * gain, -2.0 * cos, 1.0 - alpha * gain],
+            [1.0 + alpha / gain, -2.0 * cos, 1.0 - alpha / gain],
+        )
+    }
+
     pub fn low_shelf(hertz: f32, db: f32) -> Self {
         Self::shelf(hertz, db, 1.0)
     }

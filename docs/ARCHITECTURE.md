@@ -26,7 +26,8 @@ App id: `io.github.frequencymic` (Tauri identifier and Android package).
    microphone foreground service.
 2. Uncompressed PCM, encrypted, one frame per UDP datagram.
 3. PC: jitter buffer (reorder, drop duplicates, conceal losses), clock-drift
-   correction by fine resampling, optional RNNoise (`nnnoiseless`), optional
+   correction by fine resampling, optional noise suppression and studio
+   sound (see "Noise and studio sound"), optional
    voice changer, gain, limiter at -1 dBFS. With gain at 0, suppression and voice
    changer off and equal clocks, what comes out is bit for bit what the phone sent, below the limiter's ceiling.
 4. WASAPI shared output (`cpal`) to the chosen device, by default the one whose
@@ -43,6 +44,23 @@ audio callback must not lock, allocate or do IO. Speed correction never exceeds
 
 The device is open only while a phone is connected (and 10 s more), because an
 open device keeps Windows from sleeping.
+
+### Lost packets
+
+Wi-Fi drops packets in short bursts. Every audio frame is sent again 20 ms
+later, byte for byte except its counter, and the receiver drops whichever copy
+comes second. It doubles the traffic, to about 1.6 Mbit/s, and adds no delay when
+nothing is lost. The protocol is the same, so either side can be older.
+
+### Noise and studio sound
+
+- `audio/deep.rs`: DeepFilterNet3 (`deep_filter`, cargo feature `deep`, only on
+  the PC). It adds 30 ms. Its limits are those of its own command line, -15, 35
+  and 35 dB; the library's defaults damage speech with typing on top.
+- It loads on its own thread. RNNoise (`nnnoiseless`, 12 ms) works meanwhile, and
+  takes over if the network uses more than half of a core.
+- `audio/polish.rs`: high-pass at 75 Hz, a leveller towards -20 dBFS that only
+  learns from speech, a soft 3:1 compressor and a light equaliser. No delay.
 
 ### Voice changer
 
@@ -199,7 +217,8 @@ type AppState = {
   }
   settings: {
     gain_db: number            // -20..20, default 0
-    noise_suppression: boolean // default false
+    noise_suppression: boolean // default true
+    studio: boolean            // default true; a file without it is from 0.2 and loses its gain_db
     voice: "natural" | "deep" | "high" | "feminine" | "anime" | "squirrel" | "giant"
       | "monster" | "robot" | "alien" | "radio" | "telephone" | "cave"
       | "ai_girl" | "ai_anime" | "ai_boy" | "ai_narrator"  // natural until downloaded
@@ -282,11 +301,12 @@ VB-CABLE in place, because other programs may use it.
 
 ### Microphone name
 
-VB-CABLE's recording device can read "Frequency (VB-Audio Virtual Cable)"
-instead of "CABLE Output (VB-Audio Virtual Cable)". Only the endpoint's own
-description changes (`PKEY_Device_DeviceDesc`), as the Sound control panel does
-by hand. The part in brackets and VB-Audio's files stay, so that VB-CABLE can be
-identified, and `CABLE Input` is left alone because the app finds it by name.
+VB-CABLE's recording device reads "VB-Audio Virtual Cable (Frequency)" instead of
+"CABLE Output (VB-Audio Virtual Cable)". Discord shows the part in brackets, the
+adapter, large and on top, so that is where "Frequency" goes. Two properties of
+that endpoint change: its description (`PKEY_Device_DeviceDesc`) and the stored
+adapter name behind `PKEY_DeviceInterface_FriendlyName`. VB-Audio's name stays
+visible, and `CABLE Input` is left alone because the app finds it by name.
 
 - It is written with `IMMDevice::OpenPropertyStore(STGM_READWRITE)`, which
   Windows allows to administrators. No registry permissions are touched.
@@ -295,16 +315,16 @@ identified, and `CABLE Input` is left alone because the app finds it by name.
 - The app's own exe does it, elevated and without a window:
   `--microphone-name=frequency`, `original` or `uninstall`. Exit codes: 0 done,
   1 failed, 2 no such device.
-- The device is recognised by the driver's adapter name, `VB-Audio Virtual
-  Cable`, and its hardware id, `VBAudioVACWDM`, when Windows gives it. Never by
-  the description, which anybody can change.
-- The installer does it only right after installing VB-CABLE itself. The device
-  may not exist until the restart, so Settings has a button for it and for the
-  way back. With a VB-CABLE that was already there, only the button does it.
+- The device is recognised by the adapter name, `VB-Audio Virtual Cable`, and its
+  hardware id, `VBAudioVACWDM`, when Windows gives it. An adapter called
+  "Frequency" only counts with that hardware id. Never by the description alone.
+- The installer does it after every install or update when VB-CABLE is there
+  (`--microphone-name=install`), except if the person restored the original name
+  in Settings. The device may not exist until the restart, so Settings has a
+  button for it and for the way back.
 - The previous name is kept in `HKLM\SOFTWARE\io.github.frequencymic\OriginalNames`,
   by endpoint id. Uninstalling restores it, unless somebody has changed the name
-  since then. Installing a new version by first removing the old one also
-  restores it, and then the button is needed again.
+  since then.
 - The endpoint id does not change, so programs that remember the device by id
   keep it. Those that remember it by name need to have it chosen again.
 

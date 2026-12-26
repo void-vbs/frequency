@@ -1,6 +1,9 @@
 //! Noise suppression, voice changer, volume, limiter and level meter.
 
+#[cfg(feature = "deep")]
+use super::deep::Deep;
 use super::from_db;
+use super::polish::Polish;
 use super::voice::{Neural, Voice, VoiceSettings};
 use crate::{FRAME, SAMPLE_RATE};
 use nnnoiseless::DenoiseState;
@@ -16,6 +19,7 @@ pub const SHORT_BLOCK: usize = 120;
 
 pub struct Chain {
     denoiser: Denoiser,
+    polish: Polish,
     voice: Voice,
     /// Linear gain now, and where it is going.
     gain: f32,
@@ -29,6 +33,7 @@ impl Default for Chain {
     fn default() -> Self {
         Self {
             denoiser: Denoiser::default(),
+            polish: Polish::default(),
             voice: Voice::default(),
             gain: 1.0,
             volume: 1.0,
@@ -52,6 +57,16 @@ impl Chain {
         self.denoiser.wanted = on;
     }
 
+    /// The better noise filter, once it is loaded.
+    #[cfg(feature = "deep")]
+    pub fn set_deep(&mut self, deep: Box<Deep>) {
+        self.denoiser.deep = Some(deep);
+    }
+
+    pub fn set_studio(&mut self, on: bool) {
+        self.polish.set(on);
+    }
+
     pub fn set_voice(&mut self, settings: VoiceSettings) {
         self.voice.set(settings);
     }
@@ -69,9 +84,9 @@ impl Chain {
         self.voice.load()
     }
 
-    /// Milliseconds that the current voice adds.
-    pub fn voice_ms(&self) -> f32 {
-        self.voice.delay() as f32 * 1000.0 / SAMPLE_RATE as f32
+    /// Milliseconds that the noise suppression and the voice add.
+    pub fn delay_ms(&self) -> f32 {
+        (self.denoiser.delay() + self.voice.delay()) as f32 * 1000.0 / SAMPLE_RATE as f32
     }
 
     pub fn block_size(&self) -> usize {
@@ -80,6 +95,7 @@ impl Chain {
 
     pub fn process(&mut self, samples: &mut [f32]) {
         self.denoiser.process(samples);
+        self.polish.process(samples);
         self.voice.process(samples);
         let target = if self.muted { 0.0 } else { self.volume };
         for sample in samples {
@@ -93,26 +109,63 @@ impl Chain {
     }
 }
 
-/// RNNoise, with a crossfade when switching so that it never clicks.
+/// Takes out the noise, with a crossfade when switching so that it never clicks.
+#[derive(Default)]
 struct Denoiser {
     wanted: bool,
-    state: Option<Box<DenoiseState<'static>>>,
+    /// At work now.
+    filter: Option<Filter>,
+    /// The better filter, waiting for its turn.
+    #[cfg(feature = "deep")]
+    deep: Option<Box<Deep>>,
     /// Frames since it was switched on; the first ones are not usable.
     warm: u32,
     mix: f32,
 }
 
-impl Default for Denoiser {
-    fn default() -> Self {
-        Self { wanted: false, state: None, warm: 0, mix: 0.0 }
-    }
+enum Filter {
+    /// RNNoise, for phones, slow PCs and while the other one loads.
+    Small(Box<DenoiseState<'static>>),
+    #[cfg(feature = "deep")]
+    Deep(Box<Deep>),
 }
 
 impl Denoiser {
-    const WARM_UP: u32 = 5;
+    const WARM_UP: u32 = 8;
 
     fn idle(&self) -> bool {
-        !self.wanted && self.state.is_none()
+        !self.wanted && self.filter.is_none()
+    }
+
+    /// Samples it adds.
+    fn delay(&self) -> usize {
+        match self.filter {
+            None => 0,
+            Some(Filter::Small(_)) => 576,
+            #[cfg(feature = "deep")]
+            Some(Filter::Deep(_)) => Deep::DELAY,
+        }
+    }
+
+    #[cfg(feature = "deep")]
+    fn choose(&mut self) -> Filter {
+        self.deep.take().map_or_else(|| Filter::Small(DenoiseState::new()), Filter::Deep)
+    }
+
+    #[cfg(not(feature = "deep"))]
+    fn choose(&mut self) -> Filter {
+        Filter::Small(DenoiseState::new())
+    }
+
+    /// Whether the filter at work has to give way to the other one.
+    fn outdated(&self) -> bool {
+        match &self.filter {
+            #[cfg(feature = "deep")]
+            Some(Filter::Small(_)) => self.deep.is_some(),
+            #[cfg(feature = "deep")]
+            Some(Filter::Deep(deep)) => deep.too_slow(),
+            _ => false,
+        }
     }
 
     fn process(&mut self, samples: &mut [f32]) {
@@ -121,20 +174,34 @@ impl Denoiser {
         }
         // The block size changes a block after the switch.
         let Ok(input) = <&mut [f32; FRAME]>::try_from(samples) else { return };
-        let state = self.state.get_or_insert_with(DenoiseState::new);
-        let scaled = input.map(|s| s * 32768.0);
+        if self.filter.is_none() {
+            self.filter = Some(self.choose());
+        }
+        let keep = self.wanted && !self.outdated();
         let mut clean = [0.0; FRAME];
-        state.process_frame(&mut clean, &scaled);
+        match &mut self.filter {
+            Some(Filter::Small(state)) => {
+                state.process_frame(&mut clean, &input.map(|s| s * 32768.0));
+                clean = clean.map(|s| s / 32768.0);
+            }
+            #[cfg(feature = "deep")]
+            Some(Filter::Deep(deep)) => clean = deep.process(input),
+            None => {}
+        }
         self.warm = (self.warm + 1).min(Self::WARM_UP);
-        let target = if self.wanted && self.warm == Self::WARM_UP { 1.0 } else { 0.0 };
+        let target = if keep && self.warm == Self::WARM_UP { 1.0 } else { 0.0 };
         for (sample, clean) in input.iter_mut().zip(clean) {
             let step = 1.0 / FRAME as f32;
             self.mix = (self.mix + (target - self.mix).clamp(-step, step)).clamp(0.0, 1.0);
-            *sample += (clean / 32768.0 - *sample) * self.mix;
+            *sample += (clean - *sample) * self.mix;
         }
-        if !self.wanted && self.mix == 0.0 {
-            self.state = None;
+        if !keep && self.mix == 0.0 {
             self.warm = 0;
+            match self.filter.take() {
+                #[cfg(feature = "deep")]
+                Some(Filter::Deep(deep)) if !deep.too_slow() => self.deep = Some(deep),
+                _ => {}
+            }
         }
     }
 }
@@ -320,6 +387,41 @@ mod tests {
         chain.set_noise_suppression(false);
         assert!((run(&mut chain) - before).abs() < before * 0.1);
         assert_eq!(chain.block_size(), SHORT_BLOCK);
+    }
+
+    /// Clicks like those of a keyboard, which RNNoise lets through.
+    #[cfg(feature = "deep")]
+    #[test]
+    fn the_better_filter_removes_typing_and_comes_in_smoothly() {
+        let mut x = 1_u32;
+        let mut typing = |len: usize| -> Vec<f32> {
+            (0..len)
+                .map(|i| {
+                    x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                    (x as f32 / u32::MAX as f32 - 0.5) * 0.6 * (-((i % 7200) as f32) / 250.0).exp()
+                })
+                .collect()
+        };
+        let peak = |s: &[f32]| s.iter().fold(0.0_f32, |a, b| a.max(b.abs()));
+        let mut chain = Chain::default();
+        chain.set_noise_suppression(true);
+        let mut data = typing(FRAME * 100);
+        data.chunks_mut(FRAME).for_each(|b| chain.process(b));
+        assert_eq!(chain.delay_ms(), 12.0);
+        let (ready, deep) = std::sync::mpsc::channel();
+        let server = std::thread::spawn(move || Deep::serve(|deep| ready.send(deep).unwrap()));
+        chain.set_deep(Box::new(deep.recv().unwrap()));
+        let mut data = typing(FRAME * 400);
+        data.chunks_mut(FRAME).for_each(|b| chain.process(b));
+        assert_eq!(chain.delay_ms(), 30.0);
+        println!("typing left: {:.4}", peak(&data[FRAME * 200..]));
+        assert!(peak(&data[FRAME * 200..]) < 0.01);
+        chain.set_noise_suppression(false);
+        let mut data = typing(FRAME * 2);
+        data.chunks_mut(FRAME).for_each(|b| chain.process(b));
+        assert_eq!((chain.delay_ms(), chain.block_size()), (0.0, SHORT_BLOCK));
+        drop(chain);
+        server.join().unwrap();
     }
 
     #[test]
