@@ -1,5 +1,5 @@
 // Fake window.__TAURI__ for working on the interface in a browser.
-// ?state=<name>&theme=light|dark&lang=es|en&view=settings&freeze=1
+// ?state=<name>&theme=light|dark&lang=es|en&view=settings|voices&voice=robot&freeze=1
 (() => {
   if (window.__TAURI__ || !['localhost', '127.0.0.1'].includes(location.hostname)) return;
   const q = new URLSearchParams(location.search);
@@ -13,7 +13,8 @@
     status: 'connected', error: null, version: '0.1.0', pc_name: 'ESCRITORIO', phone, muted: false, recording: false,
     cable_installed: true, stats: { latency_ms: 58, loss_pct: 0.1, jitter_ms: 4.2 },
     settings: {
-      gain_db: 0, noise_suppression: false, buffer: 'balanced', output_device: null, autostart: false,
+      gain_db: 0, noise_suppression: false, voice: q.get('voice') ?? 'natural', voice_pitch: Number(q.get('pitch') ?? 0), voice_formant: 0,
+      voice_intensity: 100, buffer: 'balanced', output_device: null, autostart: false,
       close_to_tray: true, theme: q.get('theme') ?? 'system', lang: q.get('lang') ?? 'auto',
     },
     paired: [
@@ -78,6 +79,15 @@
     install_cable: async () => { await wait(2500); push({ status: 'waiting', cable_installed: true, output_devices: [cable, speakers] }); },
     start_recording: () => push({ recording: true }),
     stop_recording: () => { push({ recording: false }); return 'C:\\Users\\tu\\Music\\Frequency\\Frequency 2026-12-26 10.32.05.wav'; },
+    // A second of silence, so that nothing sounds while testing.
+    read_recording: () => {
+      const wav = new DataView(new ArrayBuffer(44 + 16000));
+      const word = (at, s) => [...s].forEach((c, k) => wav.setUint8(at + k, c.charCodeAt(0)));
+      word(0, 'RIFF'); wav.setUint32(4, 36 + 16000, true); word(8, 'WAVEfmt '); wav.setUint32(16, 16, true);
+      wav.setUint16(20, 1, true); wav.setUint16(22, 1, true); wav.setUint32(24, 8000, true); wav.setUint32(28, 16000, true);
+      wav.setUint16(32, 2, true); wav.setUint16(34, 16, true); word(36, 'data'); wav.setUint32(40, 16000, true);
+      return wav.buffer;
+    },
     open_recordings: () => {},
     open_url: ({ url }) => { console.log('open_url', url); },
   };

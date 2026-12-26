@@ -45,6 +45,37 @@ export function choice({ label, options, onchange, name = uid('ch'), hideLabel =
   return { el, set: (value) => { const input = inputs.get(value); if (input) input.checked = true; } };
 }
 
+/** A slider that saves a moment after moving. The filled part starts at `origin`. */
+export function slider({ label, help, min, max, step, origin, format, onchange }) {
+  const id = uid('range');
+  const value = h('output', { class: 'num', for: id });
+  let timer = 0;
+  const save = () => { clearTimeout(timer); timer = 0; onchange(input.valueAsNumber); };
+  const input = h('input', {
+    type: 'range', id, min: String(min), max: String(max), step: String(step), class: 'range',
+    'aria-describedby': help ? `${id}-help` : null,
+    oninput: () => { paint(); clearTimeout(timer); timer = setTimeout(save, 120); },
+    onchange: save,
+  });
+  const paint = () => {
+    const now = input.valueAsNumber;
+    const at = (v) => (v - min) / (max - min);
+    value.textContent = format(now);
+    input.setAttribute('aria-valuetext', value.textContent);
+    input.style.setProperty('--from', String(at(Math.min(now, origin))));
+    input.style.setProperty('--to', String(at(Math.max(now, origin))));
+  };
+  const el = h('div', { class: 'slider' },
+    h('div', { class: 'slider-head' }, h('label', { for: id, class: 'row-label' }, label), value),
+    help && h('p', { class: 'help', id: `${id}-help` }, help), input);
+  return {
+    el,
+    // Not while it is being moved, or it would fight the hand.
+    set: (next) => { if (!timer) { input.value = String(next); paint(); } },
+    destroy: () => clearTimeout(timer),
+  };
+}
+
 let toastTimer;
 export function toast(message, kind = 'info') {
   const box = document.getElementById('toast');

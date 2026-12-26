@@ -74,6 +74,11 @@ fn stop_recording(app: Shared) -> Result<String, Failure> {
 }
 
 #[tauri::command(async)]
+fn read_recording(app: Shared) -> Result<tauri::ipc::Response, Failure> {
+    app.read_recording().map(tauri::ipc::Response::new)
+}
+
+#[tauri::command(async)]
 fn open_recordings(app: Shared) -> Result<(), Failure> {
     app.open_recordings()
 }
@@ -104,6 +109,7 @@ fn main() {
             install_cable,
             start_recording,
             stop_recording,
+            read_recording,
             open_recordings,
             open_url,
         ])

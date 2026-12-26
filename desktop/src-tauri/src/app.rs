@@ -19,6 +19,8 @@ use tauri_plugin_autostart::ManagerExt;
 /// How long the device stays open after the phone leaves.
 const LINGER: Duration = Duration::from_secs(10);
 const RETRY: Duration = Duration::from_secs(3);
+/// Bytes of a recording the interface may load to play it, about five minutes.
+const LONGEST_PLAYED: u64 = 45_000_000;
 
 /// A code from docs/ARCHITECTURE.md that the interface turns into words.
 pub type Failure = &'static str;
@@ -91,6 +93,8 @@ struct Inner {
     fatal: Option<&'static str>,
     device_failed: bool,
     recording: bool,
+    /// The last finished one, to listen to it.
+    recorded: Option<PathBuf>,
     last_state: Option<AppState>,
 }
 
@@ -110,6 +114,7 @@ impl App {
                 fatal: None,
                 device_failed: false,
                 recording: false,
+                recorded: None,
                 last_state: None,
             }),
             installing_cable: AtomicBool::new(false),
@@ -482,10 +487,24 @@ impl App {
         self.lock().recording = false;
         self.publish();
         match result {
-            Some(Ok(path)) => Ok(path.to_string_lossy().into_owned()),
+            Some(Ok(path)) => {
+                let name = path.to_string_lossy().into_owned();
+                self.lock().recorded = Some(path);
+                Ok(name)
+            }
             Some(Err(_)) => Err("recording_failed"),
             None => Err("not_recording"),
         }
+    }
+
+    /// The last recording, whole, for the interface to play it.
+    pub fn read_recording(&self) -> Result<Vec<u8>, Failure> {
+        let path = self.lock().recorded.clone().ok_or("no_recording")?;
+        let size = std::fs::metadata(&path).map_err(|_| "no_recording")?.len();
+        if size > LONGEST_PLAYED {
+            return Err("recording_too_long");
+        }
+        std::fs::read(&path).map_err(|_| "no_recording")
     }
 
     pub fn open_recordings(&self) -> Result<(), Failure> {
@@ -554,6 +573,7 @@ fn address() -> SocketAddr {
 fn apply(receiver: &Receiver, settings: &Settings) {
     receiver.set_gain_db(settings.gain_db);
     receiver.set_noise_suppression(settings.noise_suppression);
+    receiver.set_voice(settings.voice_settings());
     receiver.set_buffer(settings.buffer.into());
 }
 
@@ -624,6 +644,7 @@ mod tests {
             fatal: None,
             device_failed: false,
             recording: false,
+            recorded: None,
             last_state: None,
         };
         let snapshot = Snapshot {

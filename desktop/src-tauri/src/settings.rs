@@ -2,6 +2,7 @@
 
 use crate::system;
 use frequency_core::audio::jitter::BufferMode;
+use frequency_core::audio::voice::{Preset, VoiceSettings};
 use frequency_core::crypto::Identity;
 use frequency_core::pairing::{decode_key, encode_key};
 use frequency_core::receiver::PairedPhone;
@@ -49,6 +50,12 @@ pub enum Lang {
 pub struct Settings {
     pub gain_db: f32,
     pub noise_suppression: bool,
+    pub voice: Preset,
+    /// Semitones on top of the voice's own.
+    pub voice_pitch: f32,
+    pub voice_formant: f32,
+    /// Percent.
+    pub voice_intensity: f32,
     pub buffer: Buffer,
     pub output_device: Option<String>,
     pub autostart: bool,
@@ -62,6 +69,10 @@ impl Default for Settings {
         Self {
             gain_db: 0.0,
             noise_suppression: false,
+            voice: Preset::Natural,
+            voice_pitch: 0.0,
+            voice_formant: 0.0,
+            voice_intensity: 100.0,
             buffer: Buffer::Balanced,
             output_device: None,
             autostart: false,
@@ -82,11 +93,26 @@ impl Settings {
             *fields.get_mut(key)? = value.clone();
         }
         let mut new: Self = serde_json::from_value(all).ok()?;
-        if !new.gain_db.is_finite() || new.output_device.as_ref().is_some_and(|d| d.len() > 1000) {
+        let numbers = [new.gain_db, new.voice_pitch, new.voice_formant, new.voice_intensity];
+        if !numbers.iter().all(|n| n.is_finite())
+            || new.output_device.as_ref().is_some_and(|d| d.len() > 1000)
+        {
             return None;
         }
         new.gain_db = new.gain_db.clamp(-20.0, 20.0);
+        new.voice_pitch = new.voice_pitch.clamp(-12.0, 12.0);
+        new.voice_formant = new.voice_formant.clamp(-6.0, 6.0);
+        new.voice_intensity = new.voice_intensity.clamp(0.0, 100.0);
         Some(new)
+    }
+
+    pub fn voice_settings(&self) -> VoiceSettings {
+        VoiceSettings {
+            preset: self.voice,
+            pitch: self.voice_pitch,
+            formant: self.voice_formant,
+            intensity: self.voice_intensity / 100.0,
+        }
     }
 }
 
@@ -198,11 +224,21 @@ mod tests {
         assert_eq!((new.gain_db, new.buffer, new.output_device.as_deref()), (6.0, Buffer::Low, Some("x")));
         assert_eq!(new.patched(&json!({"output_device": null})).unwrap().output_device, None);
         assert_eq!(base.patched(&json!({"gain_db": 900})).unwrap().gain_db, 20.0);
+        let new =
+            base.patched(&json!({"voice": "robot", "voice_pitch": -99, "voice_intensity": 50})).unwrap();
+        assert_eq!((new.voice, new.voice_pitch, new.voice_intensity), (Preset::Robot, -12.0, 50.0));
+        assert_eq!(base.patched(&json!({"voice": "somebody"})), None);
         for bad in
             [json!({"nope": 1}), json!({"buffer": "huge"}), json!({"gain_db": "x"}), json!([]), json!(null)]
         {
             assert_eq!(base.patched(&bad), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn settings_of_an_older_version_are_kept() {
+        let old: Settings = serde_json::from_value(json!({"gain_db": 4.0, "lang": "es"})).unwrap();
+        assert_eq!(old, Settings { gain_db: 4.0, lang: Lang::Es, ..Settings::default() });
     }
 
     #[test]

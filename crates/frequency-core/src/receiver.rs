@@ -5,6 +5,7 @@ use crate::audio::jitter::{BufferMode, Playout, Stats};
 use crate::audio::output::{self, OutputFeed, OutputQueue};
 use crate::audio::recorder::Recorder;
 use crate::audio::resample::RateConverter;
+use crate::audio::voice::VoiceSettings;
 use crate::crypto::{Identity, PublicKey, Responder, Session, random};
 use crate::pairing::{PairingUri, TOKEN_LIFETIME, TokenStore, device_id};
 use crate::protocol::{
@@ -159,6 +160,7 @@ struct AudioReport {
     levels: Levels,
     stats: Stats,
     device_ms: f32,
+    voice_ms: f32,
     underruns: u32,
 }
 
@@ -168,6 +170,7 @@ enum AudioMessage {
     Mode(BufferMode),
     Gain(f32),
     NoiseSuppression(bool),
+    Voice(VoiceSettings),
     Muted(bool),
     Output(Option<OutputQueue>),
     Record(Recorder),
@@ -294,6 +297,10 @@ impl Receiver {
         self.shared.tell_audio(AudioMessage::NoiseSuppression(on));
     }
 
+    pub fn set_voice(&self, settings: VoiceSettings) {
+        self.shared.tell_audio(AudioMessage::Voice(settings));
+    }
+
     pub fn set_buffer(&self, mode: BufferMode) {
         self.shared.tell_audio(AudioMessage::Mode(mode));
     }
@@ -343,8 +350,8 @@ impl Receiver {
             }),
             muted: state.muted,
             stats: connected.then_some(report.stats),
-            // Frame being filled, trip, buffer, and the device's own block.
-            latency_ms: 10.0 + rtt / 2.0 + report.stats.buffered_ms + report.device_ms,
+            // Frame being filled, trip, buffer, voice changer and the device's own block.
+            latency_ms: 10.0 + rtt / 2.0 + report.stats.buffered_ms + report.voice_ms + report.device_ms,
             levels: report.levels,
         }
     }
@@ -676,6 +683,7 @@ fn process_audio(shared: &Shared, messages: &mpsc::Receiver<AudioMessage>) {
                 Ok(AudioMessage::Mode(mode)) => playout.set_mode(mode),
                 Ok(AudioMessage::Gain(db)) => chain.set_gain_db(db),
                 Ok(AudioMessage::NoiseSuppression(on)) => chain.set_noise_suppression(on),
+                Ok(AudioMessage::Voice(settings)) => chain.set_voice(settings),
                 Ok(AudioMessage::Muted(muted)) => chain.set_muted(muted),
                 Ok(AudioMessage::Output(new)) => {
                     converter = new.as_ref().and_then(|q| RateConverter::new(SAMPLE_RATE, q.rate));
@@ -730,6 +738,7 @@ fn process_audio(shared: &Shared, messages: &mpsc::Receiver<AudioMessage>) {
             report.levels = if active { chain.meter.take() } else { Levels::default() };
             report.stats = playout.stats();
             report.device_ms = queue.as_ref().map_or(0.0, OutputQueue::block_ms);
+            report.voice_ms = chain.voice_ms();
             report.underruns = queue.as_ref().map_or(0, OutputQueue::underruns);
         }
         // Rust uses high-resolution timers here, unlike waiting on a channel.

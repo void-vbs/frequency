@@ -26,9 +26,9 @@ App id: `io.github.frequencymic` (Tauri identifier and Android package).
    microphone foreground service.
 2. Uncompressed PCM, encrypted, one frame per UDP datagram.
 3. PC: jitter buffer (reorder, drop duplicates, conceal losses), clock-drift
-   correction by fine resampling, optional RNNoise (`nnnoiseless`), gain,
-   limiter at -1 dBFS. With gain at 0, suppression off and equal clocks, what
-   comes out is bit for bit what the phone sent, below the limiter's ceiling.
+   correction by fine resampling, optional RNNoise (`nnnoiseless`), optional
+   voice changer, gain, limiter at -1 dBFS. With gain at 0, suppression and voice
+   changer off and equal clocks, what comes out is bit for bit what the phone sent, below the limiter's ceiling.
 4. WASAPI shared output (`cpal`) to the chosen device, by default the one whose
    name contains `CABLE Input`. Other programs record from `CABLE Output`.
 
@@ -42,6 +42,25 @@ audio callback must not lock, allocate or do IO. Speed correction never exceeds
 
 The device is open only while a phone is connected (and 10 s more), because an
 open device keeps Windows from sleeping.
+
+### Voice changer
+
+`crates/frequency-core/src/audio/voice`. It runs on the audio thread, never in
+the device's callback, and everything it needs is allocated at the start.
+
+- Pitch and formants: TD-PSOLA. A tracker (normalised correlation at 12 kHz,
+  60 to 600 Hz) finds the vocal cords' vibrations, each one becomes a grain, and
+  grains are laid closer or further apart (pitch) and read faster or slower
+  (formants). Breath and consonants keep their timing. It adds 25 ms.
+- Effects without a pitch change (radio, telephone, cave) add no delay.
+- `natural` is off: the samples are not touched.
+- A change of voice runs the old and the new one together until the new one is
+  ready, then fades in 20 ms. Turning a control only moves a parameter.
+- `feminine` and `anime` aim at a pitch, so they work from a low or a high voice.
+  They learn the speaker's usual pitch in the first second of speech.
+
+`cargo run --release --example render-voices -- in.wav folder` renders a 48 kHz
+recording with every voice and prints level and cost.
 
 ## Protocol v1 (UDP, default port 47800)
 
@@ -116,6 +135,7 @@ key and excludes it from backups. Never log keys, tokens or audio.
 | `refresh_devices` | `AppState` |
 | `install_cable` | nothing; runs the bundled VB-CABLE setup |
 | `start_recording` / `stop_recording` | nothing / path of a WAV file |
+| `read_recording` | bytes of the last finished recording, to play it |
 | `open_recordings` | nothing |
 | `open_url {url}` | nothing; only VB-CABLE's site and GitHub |
 
@@ -123,7 +143,8 @@ Commands reject with a string error code: `pairing_unavailable` (also when the
 PC has no local network),
 `phone_not_found`, `bad_settings`, `save_failed`, `cable_not_bundled`,
 `cable_cancelled`, `cable_failed`, `cable_restart_needed`, `not_connected`,
-`already_recording`, `not_recording`, `recording_failed`, `url_not_allowed`,
+`already_recording`, `not_recording`, `recording_failed`, `no_recording`,
+`recording_too_long`, `url_not_allowed`,
 `open_failed`, `internal`. `install_cable` returns when the device exists.
 
 Events: `state` (`AppState`, on
@@ -144,6 +165,11 @@ type AppState = {
   settings: {
     gain_db: number            // -20..20, default 0
     noise_suppression: boolean // default false
+    voice: "natural" | "deep" | "high" | "feminine" | "anime" | "squirrel" | "giant"
+      | "monster" | "robot" | "alien" | "radio" | "telephone" | "cave"
+    voice_pitch: number        // -12..12 semitones on top of the voice's own, default 0
+    voice_formant: number      // -6..6 semitones, default 0
+    voice_intensity: number    // 0..100 percent, default 100
     buffer: "low" | "balanced" | "stable"
     output_device: string | null // null = automatic cable
     autostart: boolean
@@ -156,8 +182,8 @@ type AppState = {
 }
 ```
 
-`latency_ms` is an estimate (10 ms frame + half round trip + buffer + device
-block); the UI labels it as approximate. It leaves out what the phone's own
+`latency_ms` is an estimate (10 ms frame + half round trip + buffer + voice
+changer + device block); the UI labels it as approximate. It leaves out what the phone's own
 microphone path and the recording program add.
 
 `levels` pauses while the window is hidden. `status` can be `no_cable` with a

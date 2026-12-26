@@ -20,6 +20,7 @@ export const api = {
   installCable: () => invoke('install_cable'),
   startRecording: () => invoke('start_recording'),
   stopRecording: () => invoke('stop_recording'),
+  readRecording: () => invoke('read_recording'),
   openRecordings: () => invoke('open_recordings'),
   openUrl: (url) => invoke('open_url', { url }),
 };

@@ -6,6 +6,7 @@ pub mod jitter;
 pub mod output;
 pub mod recorder;
 pub mod resample;
+pub mod voice;
 
 pub fn to_db(amplitude: f32) -> f32 {
     (20.0 * amplitude.max(1e-5).log10()).max(-100.0)

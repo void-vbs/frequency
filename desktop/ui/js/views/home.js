@@ -3,7 +3,9 @@ import { button, choice, toggle } from '../controls.js';
 import { figure, h, icon, setIcon, show, text } from '../dom.js';
 import { number, percent, t } from '../i18n.js';
 import { CABLE_URL, ISSUES_URL } from '../links.js';
+import { voiceOf } from '../voices.js';
 import { Dial } from '../wave.js';
+import { Recorder } from './recorder.js';
 
 const PROBLEMS = {
   port_in_use: { icon: 'wifi-off' },
@@ -17,19 +19,22 @@ export class HomeView {
     this.app = app;
     this.buildHero();
     this.buildProblem();
+    this.recorder = new Recorder(app, { title: 'rec.title', help: 'rec.help' });
     this.side = h('div', { class: 'home-side' }, this.buildSound(), this.buildQuality(), this.buildUse());
     this.el = h('div', { class: 'home', hidden: true },
-      h('div', { class: 'home-main' }, this.hero, this.problem, this.buildRecorder()), this.side);
+      h('div', { class: 'home-main' }, this.hero, this.problem, this.recorder.el), this.side);
     this.recent = [];
     this.listener = setInterval(() => this.judgeLevel(), 500);
   }
 
   destroy() {
     clearInterval(this.listener);
-    clearInterval(this.recTimer);
+    this.recorder.destroy();
     clearTimeout(this.gainTimer);
     this.dial.destroy();
   }
+
+  leave() { this.recorder.leave(); }
 
   focus() { (this.hero.hidden ? this.problemTitle : this.title).focus({ preventScroll: true }); }
 
@@ -239,7 +244,12 @@ export class HomeView {
       onclick: () => { this.gain.value = '0'; this.gain.focus(); this.saveGain(); },
     }, icon('refresh'));
     this.noise = toggle({ label: t('noise.label'), help: t('noise.help'), onchange: (on) => this.app.saveSettings({ noise_suppression: on }) });
+    this.voiceIcon = icon('mic');
+    this.voiceName = h('p', { class: 'row-label' });
+    const change = button({ label: t('voices.change'), 'aria-label': t('voices.change_label'), onclick: () => this.app.go('voices') });
     return h('section', { class: 'group' },
+      h('div', { class: 'row voice-row' }, this.voiceIcon,
+        h('div', { class: 'row-text' }, this.voiceName, h('p', { class: 'help' }, t('voices.label'))), change),
       h('div', { class: 'gain' },
         h('div', { class: 'gain-head' }, h('label', { for: 'gain', class: 'row-label' }, t('gain.label')), this.gainReset, this.gainValue),
         this.gain,
@@ -332,56 +342,6 @@ export class HomeView {
     if (elsewhere) text(this.useOther, t('use.not_cable', { name: device.name }));
   }
 
-  // --- Test recording -----------------------------------------------------
-
-  buildRecorder() {
-    this.recButton = button({ label: t('rec.start'), iconName: 'record', onclick: () => this.toggleRecording() });
-    this.recTime = h('span', { class: 'num rec-time', hidden: true });
-    this.recHelp = h('p', { class: 'help', id: 'rec-help' });
-    this.recButton.setAttribute('aria-describedby', 'rec-help');
-    this.recFile = h('span', {});
-    this.recSaved = h('div', { class: 'rec-saved', role: 'status' });
-    this.recSavedRow = [this.recFile, button({
-      label: t('rec.open'), iconName: 'folder', kind: 'quiet', onclick: () => this.app.run(() => api.openRecordings(), 'fail.folder'),
-    })];
-    this.recorder = h('section', { class: 'group recorder' },
-      h('div', { class: 'recorder-text' }, h('h2', {}, t('rec.title')), this.recHelp),
-      h('div', { class: 'recorder-actions' }, this.recButton, this.recTime), this.recSaved);
-    return this.recorder;
-  }
-
-  async toggleRecording() {
-    if (this.recBusy) return;
-    this.recBusy = true;
-    if (this.app.state.recording) {
-      const [ok, path] = await this.app.run(() => api.stopRecording(), 'fail.record');
-      if (ok && path) {
-        text(this.recFile, t('rec.saved', { file: path.split(/[\\/]/).pop() }));
-        this.recSaved.replaceChildren(...this.recSavedRow);
-      }
-    } else {
-      this.recSaved.replaceChildren();
-      await this.app.run(() => api.startRecording(), 'fail.record');
-    }
-    this.recBusy = false;
-  }
-
-  updateRecorder({ recording }) {
-    if (recording === this.wasRecording) return;
-    this.wasRecording = recording;
-    this.recButton.replaceChildren(icon(recording ? 'stop' : 'record'), h('span', {}, t(recording ? 'rec.stop' : 'rec.start')));
-    clearInterval(this.recTimer);
-    show(this.recTime, recording);
-    if (!recording) return;
-    const start = performance.now();
-    const tick = () => {
-      const s = Math.floor((performance.now() - start) / 1000);
-      text(this.recTime, `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`);
-    };
-    tick();
-    this.recTimer = setInterval(tick, 500);
-  }
-
   // ------------------------------------------------------------------------
 
   update(state) {
@@ -396,17 +356,18 @@ export class HomeView {
     // Controls that need a voice only appear when there is one.
     this.el.classList.toggle('is-connected', connected);
     show(this.side, connected);
-    show(this.recorder, connected || state.recording || this.recSaved.hasChildNodes());
+    show(this.recorder.el, connected || state.recording || Boolean(this.app.test.file));
     if (connected) {
       if (!this.gainTimer) this.gain.value = String(state.settings.gain_db);
       this.showGain(this.gain.valueAsNumber);
+      const voice = voiceOf(state.settings);
+      setIcon(this.voiceIcon, voice.icon);
+      text(this.voiceName, t(`voice.${voice.id}`));
+      this.el.classList.toggle('has-voice', voice.id !== 'natural');
       this.noise.set(state.settings.noise_suppression);
       this.updateQuality(state.stats);
       this.updateUse(state);
     }
-    // A muted phone sends nothing, so there would be nothing to record.
-    this.recButton.disabled = !state.recording && (!connected || state.muted);
-    text(this.recHelp, t(connected && state.muted ? 'rec.muted' : 'rec.help'));
-    this.updateRecorder(state);
+    this.recorder.update(state);
   }
 }
