@@ -380,6 +380,8 @@ impl Shared {
         let start = Instant::now();
         let mut heard = Instant::now();
         let mut answered = false;
+        // When the last mute asked for by the PC was confirmed.
+        let mut confirmed = None;
         let mut next_ping = Instant::now();
         let mut buffer = [0; MAX_PACKET + 1];
         let mut plain = [0; MAX_PACKET];
@@ -411,19 +413,24 @@ impl Shared {
             };
             heard = Instant::now();
             answered = true;
+            let request = match &message {
+                // An answer to a ping older than the confirmation repeats a request already met.
+                Some(Message::Pong(pong)) if Some(pong.t) > confirmed => pong.mute_request,
+                Some(Message::Control(control)) => Some(control.muted),
+                _ => None,
+            };
+            if let Some(muted) = request {
+                // Confirmed before it is applied, so that a change made here right after comes later.
+                let t = start.elapsed().as_millis() as u64;
+                self.link().as_mut()?.send(&Message::Ping(Ping { muted, ..self.ping(t) }));
+                confirmed = Some(t);
+                self.set_muted(muted);
+            }
             match message {
                 Some(Message::Pong(pong)) => {
                     let sent = Duration::from_millis(pong.t);
                     let rtt = start.elapsed().saturating_sub(sent).as_millis().min(9999) as u32;
                     self.rtt.store(rtt, Ordering::Relaxed);
-                    if let Some(muted) = pong.mute_request {
-                        self.set_muted(muted);
-                        self.ping_now.store(true, Ordering::Relaxed);
-                    }
-                }
-                Some(Message::Control(control)) => {
-                    self.set_muted(control.muted);
-                    self.ping_now.store(true, Ordering::Relaxed);
                 }
                 Some(Message::Bye(reason)) => match reason {
                     ByeReason::User | ByeReason::Replaced => return Some(End::ByPc),

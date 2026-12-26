@@ -15,9 +15,11 @@ pub struct OutputDevice {
     pub is_cable: bool,
 }
 
-/// The driver also has a 16-channel device, which programs do not record from.
+/// The driver also has a 16-channel device, which is not the one to play on. Windows
+/// may call the right one "Speakers", in its language, until the driver names it.
 fn is_cable(name: &str) -> bool {
-    name.to_lowercase().contains("cable input")
+    let name = name.to_lowercase();
+    name.contains("cable input") || name.ends_with("(vb-audio virtual cable)") && !name.contains("16")
 }
 
 pub fn devices() -> Vec<OutputDevice> {
@@ -128,7 +130,9 @@ mod tests {
         assert_eq!(choose(&without, None), None);
         assert_eq!(choose(&without, Some("gone")), None);
         assert_eq!(choose(&without, Some("a")), Some(&speakers));
-        assert_eq!(choose(&[speakers, wide, cable.clone()], None), Some(&cable));
+        assert_eq!(choose(&[speakers.clone(), wide.clone(), cable.clone()], None), Some(&cable));
+        let unnamed = device("d", "Altavoces (VB-Audio Virtual Cable)");
+        assert_eq!(choose(&[speakers, wide, unnamed.clone()], None), Some(&unnamed));
     }
 
     #[test]

@@ -5,13 +5,15 @@ import { currentLang, resolveLang, setLang, t } from './i18n.js';
 import { HomeView } from './views/home.js';
 import { PairingView } from './views/pairing.js';
 import { SettingsView } from './views/settings.js';
+import { VoicesView } from './views/voices.js';
 
 const RECONNECT_WINDOW_MS = 60_000;
 
 const app = {
   state: null,
-  route: 'home', // 'home' | 'pair' | 'settings'
+  route: 'home', // 'home' | 'voices' | 'pair' | 'settings'
   lostPhone: null, // name of the phone that dropped a moment ago
+  test: { file: null, since: null, busy: false }, // the test recording
   views: {},
 
   go(route, options = {}) {
@@ -31,7 +33,8 @@ const app = {
 
   shown() {
     if (this.route === 'settings') return 'settings';
-    return this.route === 'pair' || this.mustPair() ? 'pair' : 'home';
+    if (this.route === 'pair' || this.mustPair()) return 'pair';
+    return this.route === 'voices' ? 'voices' : 'home';
   },
 
   /** Applies at once and undoes it if the PC side says no. */
@@ -65,7 +68,8 @@ const app = {
     } catch (error) {
       console.error(error);
       const code = String(error);
-      toast(t(typeof failKey === 'function' ? failKey(code) : failKey), 'error');
+      const key = typeof failKey === 'function' ? failKey(code) : failKey;
+      if (key) toast(t(key), 'error');
       return [false, code];
     }
   },
@@ -97,7 +101,7 @@ const app = {
 
   build() {
     for (const view of Object.values(this.views)) view.destroy?.();
-    this.views = { home: new HomeView(this), pair: new PairingView(this), settings: new SettingsView(this) };
+    this.views = { home: new HomeView(this), pair: new PairingView(this), settings: new SettingsView(this), voices: new VoicesView(this) };
     this.settingsButton = h('button', {
       type: 'button', class: 'icon-btn', 'aria-label': t('nav.settings'), title: t('nav.settings'),
       onclick: () => this.go('settings'),
@@ -105,8 +109,11 @@ const app = {
     this.backButton = button({ label: t('nav.back'), iconName: 'back', kind: 'quiet', onclick: () => this.back() });
     this.brand = h('div', { class: 'brand' },
       h('img', { src: 'assets/icon.svg', alt: '', width: '32', height: '32' }), h('span', {}, 'Frequency'));
+    const tab = (route) => h('button', { type: 'button', class: 'tab', onclick: () => this.go(route) }, t(`nav.${route}`));
+    this.tabs = { home: tab('home'), voices: tab('voices') };
+    this.nav = h('nav', { class: 'tabs', 'aria-label': t('nav.label') }, Object.values(this.tabs));
     this.root = document.getElementById('app');
-    this.header = h('header', { class: 'top' }, this.brand, this.backButton, h('span', { class: 'grow' }), this.settingsButton);
+    this.header = h('header', { class: 'top' }, this.brand, this.backButton, this.nav, h('span', { class: 'grow' }), this.settingsButton);
     this.root.replaceChildren(this.header,
       h('main', {}, Object.values(this.views).map((v) => v.el)),
       h('div', { id: 'toast', class: 'toast', role: 'status' }));
@@ -123,6 +130,10 @@ const app = {
     const canGoBack = shown === 'settings' || (shown === 'pair' && !this.mustPair());
     show(this.backButton, canGoBack);
     show(this.brand, !canGoBack);
+    show(this.nav, shown in this.tabs);
+    for (const [name, tab] of Object.entries(this.tabs)) {
+      if (name === shown) tab.setAttribute('aria-current', 'page'); else tab.removeAttribute('aria-current');
+    }
     this.header.classList.toggle('is-narrow', shown === 'settings');
     show(this.settingsButton, shown !== 'settings');
   },
@@ -155,7 +166,7 @@ async function start() {
   ]);
   app.receive(await api.getState());
   const view = new URLSearchParams(location.search).get('view');
-  if (view === 'settings' || view === 'pair') app.go(view);
+  if (['settings', 'pair', 'voices'].includes(view)) app.go(view);
 }
 
 start().catch((error) => {

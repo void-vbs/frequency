@@ -4,7 +4,9 @@ use crate::cable::{self, CableMic};
 use crate::settings::{Settings, Store, recording_path};
 use crate::sound::{self, OutputDevice, Playing};
 use crate::system::{self, Elevated};
+use crate::voices;
 use frequency_core::DEFAULT_PORT;
+use frequency_core::audio::voice::neural_supported;
 use frequency_core::receiver::{Event, Phase, Receiver, ReceiverConfig, Snapshot, StartError, default_bind};
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -20,6 +22,8 @@ use tauri_plugin_autostart::ManagerExt;
 /// How long the device stays open after the phone leaves.
 const LINGER: Duration = Duration::from_secs(10);
 const RETRY: Duration = Duration::from_secs(3);
+/// Bytes of a recording the interface may load to play it, about five minutes.
+const LONGEST_PLAYED: u64 = 45_000_000;
 
 /// A code from docs/ARCHITECTURE.md that the interface turns into words.
 pub type Failure = &'static str;
@@ -36,6 +40,7 @@ pub struct AppState {
     cable_installed: bool,
     cable_mic: Option<CableMic>,
     stats: Option<Stats>,
+    ai: Ai,
     settings: Settings,
     paired: Vec<Paired>,
     output_devices: Vec<OutputDevice>,
@@ -53,6 +58,15 @@ struct Stats {
     latency_ms: f32,
     loss_pct: f32,
     jitter_ms: f32,
+}
+
+/// The voices of the neural network.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+struct Ai {
+    status: &'static str,
+    /// Percent downloaded.
+    progress: u8,
+    too_slow: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -84,6 +98,10 @@ pub struct App {
     inner: Mutex<Inner>,
     installing_cable: AtomicBool,
     renaming_cable: AtomicBool,
+    /// Whether the file with the neural voices is here, and in use.
+    voices_present: AtomicBool,
+    voices_loaded: Mutex<bool>,
+    cancel_download: AtomicBool,
     quitting: AtomicBool,
 }
 
@@ -95,6 +113,10 @@ struct Inner {
     fatal: Option<&'static str>,
     device_failed: bool,
     recording: bool,
+    /// The last finished one, to listen to it.
+    recorded: Option<PathBuf>,
+    /// Percent of the voices, while they are downloaded.
+    downloading: Option<u8>,
     last_state: Option<AppState>,
 }
 
@@ -104,7 +126,6 @@ impl App {
         let recordings = handle.path().audio_dir().or_else(|_| handle.path().document_dir())?;
         let settings = store.settings();
         Ok(Arc::new(Self {
-            store,
             pc_name: std::env::var("COMPUTERNAME").unwrap_or_else(|_| "PC".into()),
             recordings: recordings.join("Frequency"),
             receiver: OnceLock::new(),
@@ -115,12 +136,18 @@ impl App {
                 fatal: None,
                 device_failed: false,
                 recording: false,
+                recorded: None,
+                downloading: None,
                 last_state: None,
             }),
             installing_cable: AtomicBool::new(false),
             renaming_cable: AtomicBool::new(false),
+            voices_present: AtomicBool::new(voices::present(store.folder())),
+            voices_loaded: Mutex::new(false),
+            cancel_download: AtomicBool::new(false),
             quitting: AtomicBool::new(false),
             handle,
+            store,
         }))
     }
 
@@ -183,6 +210,7 @@ impl App {
                 };
                 apply(&receiver, &settings);
                 let _ = self.receiver.set(receiver);
+                self.load_voices(&settings);
             }
             Err(StartError::PortInUse) => self.lock().fatal = Some("port_in_use"),
             Err(StartError::Io(_)) => self.lock().fatal = Some("internal"),
@@ -334,6 +362,16 @@ impl App {
             recording: inner.recording,
             cable_installed: inner.devices.iter().any(|d| d.is_cable),
             cable_mic: inner.cable_mic.clone(),
+            ai: Ai {
+                status: match inner.downloading {
+                    _ if !neural_supported() => "unsupported",
+                    Some(_) => "downloading",
+                    None if self.voices_present.load(Ordering::Relaxed) => "ready",
+                    None => "missing",
+                },
+                progress: inner.downloading.unwrap_or(0),
+                too_slow: snapshot.as_ref().is_some_and(|s| s.voice_too_slow),
+            },
             stats: snapshot.as_ref().and_then(|s| {
                 let stats = s.stats?;
                 Some(Stats {
@@ -406,6 +444,7 @@ impl App {
         if let Some(receiver) = self.receiver.get() {
             apply(receiver, &new);
         }
+        self.load_voices(&new);
         {
             let mut inner = self.lock();
             if new.output_device != old.output_device {
@@ -499,10 +538,89 @@ impl App {
         self.lock().recording = false;
         self.publish();
         match result {
-            Some(Ok(path)) => Ok(path.to_string_lossy().into_owned()),
+            Some(Ok(path)) => {
+                let name = path.to_string_lossy().into_owned();
+                self.lock().recorded = Some(path);
+                Ok(name)
+            }
             Some(Err(_)) => Err("recording_failed"),
             None => Err("not_recording"),
         }
+    }
+
+    /// The last recording, whole, for the interface to play it.
+    pub fn read_recording(&self) -> Result<Vec<u8>, Failure> {
+        let path = self.lock().recorded.clone().ok_or("no_recording")?;
+        let size = std::fs::metadata(&path).map_err(|_| "no_recording")?.len();
+        if size > LONGEST_PLAYED {
+            return Err("recording_too_long");
+        }
+        std::fs::read(&path).map_err(|_| "no_recording")
+    }
+
+    /// Reads the neural voices the first time that one is chosen.
+    fn load_voices(&self, settings: &Settings) {
+        let Some(receiver) = self.receiver.get().filter(|_| settings.voice.is_neural()) else { return };
+        let mut loaded = self.voices_loaded.lock().unwrap_or_else(|e| e.into_inner());
+        if *loaded || !self.voices_present.load(Ordering::Relaxed) {
+            return;
+        }
+        if let Some(neural) = voices::load(self.store.folder()) {
+            receiver.set_neural(Some(neural));
+            *loaded = true;
+        } else {
+            // Damaged. It can be downloaded again.
+            self.voices_present.store(false, Ordering::Relaxed);
+        }
+    }
+
+    /// Returns when it ends. The progress goes in the state.
+    pub fn download_voices(&self) -> Result<(), Failure> {
+        {
+            let mut inner = self.lock();
+            if inner.downloading.is_some() {
+                return Err("already_downloading");
+            }
+            inner.downloading = Some(0);
+        }
+        self.cancel_download.store(false, Ordering::Relaxed);
+        self.publish();
+        let result = voices::download(self.store.folder(), |percent| {
+            if self.lock().downloading.replace(percent) != Some(percent) {
+                self.publish();
+            }
+            !self.cancel_download.load(Ordering::Relaxed) && !self.quitting.load(Ordering::Relaxed)
+        });
+        self.voices_present.store(voices::present(self.store.folder()), Ordering::Relaxed);
+        let settings = {
+            let mut inner = self.lock();
+            inner.downloading = None;
+            inner.settings.clone()
+        };
+        // One of them may have been chosen already.
+        self.load_voices(&settings);
+        self.publish();
+        result
+    }
+
+    pub fn cancel_voices(&self) {
+        self.cancel_download.store(true, Ordering::Relaxed);
+    }
+
+    pub fn remove_voices(&self) -> Result<(), Failure> {
+        if self.lock().settings.voice.is_neural() {
+            self.update_settings(&json!({"voice": "natural"}))?;
+        }
+        let mut loaded = self.voices_loaded.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(receiver) = self.receiver.get() {
+            receiver.set_neural(None);
+        }
+        *loaded = false;
+        let result = voices::remove(self.store.folder());
+        self.voices_present.store(voices::present(self.store.folder()), Ordering::Relaxed);
+        drop(loaded);
+        self.publish();
+        result.map_err(|_| "save_failed")
     }
 
     pub fn open_recordings(&self) -> Result<(), Failure> {
@@ -603,6 +721,7 @@ fn address() -> SocketAddr {
 fn apply(receiver: &Receiver, settings: &Settings) {
     receiver.set_gain_db(settings.gain_db);
     receiver.set_noise_suppression(settings.noise_suppression);
+    receiver.set_voice(settings.voice_settings());
     receiver.set_buffer(settings.buffer.into());
 }
 
@@ -674,11 +793,14 @@ mod tests {
             fatal: None,
             device_failed: false,
             recording: false,
+            recorded: None,
+            downloading: None,
             last_state: None,
         };
         let snapshot = Snapshot {
             phase: Phase::Connected,
             phone: None,
+            voice_too_slow: false,
             muted: false,
             stats: None,
             latency_ms: 0.0,

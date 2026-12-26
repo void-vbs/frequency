@@ -9,6 +9,7 @@
 <symbol id="close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18"/></symbol>
 <symbol id="copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8.5" y="8.5" width="12" height="12" rx="2.5"/>
   <path d="M15.5 8.5V6A2.5 2.5 0 0 0 13 3.5H6A2.5 2.5 0 0 0 3.5 6v7A2.5 2.5 0 0 0 6 15.5h2.5"/></symbol>
+<symbol id="download" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5v12M7 11l5 5 5-5M4 20.5h16"/></symbol>
 <symbol id="external-link" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M20 4l-9 9M10 5H6.5A2.5 2.5 0 0 0 4 7.5v10A2.5 2.5 0 0 0 6.5 20h10a2.5 2.5 0 0 0 2.5-2.5V14"/></symbol>
 <symbol id="folder" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5h3.2c.8 0 1.5.3 2 .9l1 1.1c.3.3.6.5 1 .5h5.8a2.5 2.5 0 0 1 2.5 2.5v7a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17z"/></symbol>
 <symbol id="gain" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5.3 18.7a9.5 9.5 0 1 1 13.4 0"/>
@@ -28,6 +29,7 @@
   <path d="M15 12h6.5"/></symbol>
 <symbol id="phone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/>
   <path d="M11 18.5h2"/></symbol>
+<symbol id="play" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4.5l12 7.5-12 7.5z"/></symbol>
 <symbol id="plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></symbol>
 <symbol id="qr" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/>
   <rect x="14" y="3" width="7" height="7" rx="1.5"/>
@@ -43,6 +45,31 @@
 <symbol id="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/>
   <path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></symbol>
 <symbol id="trash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6.5h16M9 6.5V5a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 5v1.5M6 6.5l.8 11.7a2.5 2.5 0 0 0 2.5 2.3h5.4a2.5 2.5 0 0 0 2.5-2.3L18 6.5M10 11v5M14 11v5"/></symbol>
+<symbol id="voice-alien" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21.5c-4-2.5-7-7-7-11.5a7 7 0 0 1 14 0c0 4.5-3 9-7 11.5z"/>
+  <path d="M8.5 10.5l2 2.5M15.5 10.5l-2 2.5"/></symbol>
+<symbol id="voice-anime" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.3 6.7L21 12l-6.7 2.3L12 21l-2.3-6.7L3 12l6.7-2.3z"/></symbol>
+<symbol id="voice-boy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 8.5V10a4 4 0 0 0 8 0V8.5"/>
+  <path d="M7.5 8.5C7.5 5 9.5 3 12.5 3c2.5 0 4 1.5 4 5.5-3 0-5-1-6-2.5-.5 1.5-1.5 2.5-3 2.5z"/>
+  <path d="M5 21a7 4.5 0 0 1 14 0"/></symbol>
+<symbol id="voice-cave" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 20.5V13a9 9 0 0 1 18 0v7.5M8 20.5V14a4 4 0 0 1 8 0v6.5"/></symbol>
+<symbol id="voice-deep" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4v16M3 16l4 4 4-4"/>
+  <path d="M15 6h6M15 11h4.5M15 16h3"/></symbol>
+<symbol id="voice-feminine" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 15V9a5.5 5.5 0 0 1 11 0v6"/>
+  <path d="M9.5 9.5v2a2.5 2.5 0 0 0 5 0v-2"/>
+  <path d="M5 21a7 4.5 0 0 1 14 0"/></symbol>
+<symbol id="voice-giant" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 20l7-14 4.5 8.5 2-3.5 5.5 9z"/></symbol>
+<symbol id="voice-high" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 20V4M3 8l4-4 4 4"/>
+  <path d="M15 8h3M15 13h4.5M15 18h6"/></symbol>
+<symbol id="voice-monster" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 7L4.5 3l4.5 2.2M18 7l1.5-4L15 5.2"/>
+  <path d="M12 5a7.5 8 0 1 0 0 16 7.5 8 0 0 0 0-16z"/>
+  <path d="M9 11.5v.5M15 11.5v.5M8.5 16.5l1.75-1.5L12 16.5l1.75-1.5 1.75 1.5"/></symbol>
+<symbol id="voice-radio" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6.5" y="8" width="11" height="13.5" rx="2"/>
+  <path d="M9.5 8V2.5M10 12h4M10 15h4"/></symbol>
+<symbol id="voice-robot" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="8" width="15" height="12" rx="2.5"/>
+  <path d="M12 8V3.5M9 12.5V14M15 12.5V14M9.5 17h5M2 12.5v3M22 12.5v3"/></symbol>
+<symbol id="voice-squirrel" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 10.5a7.5 5 0 0 1 15 0z"/>
+  <path d="M6.5 10.5c0 5.5 3 8.5 5.5 10.5 2.5-2 5.5-5 5.5-10.5M12 5.5V3"/></symbol>
+<symbol id="voice-telephone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3.5h3.5L10 8 8 9.8a12 12 0 0 0 6.2 6.2L16 14l4.5 1.5V19a2 2 0 0 1-2 2A15.5 15.5 0 0 1 3 5.5a2 2 0 0 1 2-2z"/></symbol>
 <symbol id="wifi-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 9.5A13.5 13.5 0 0 1 7 6.6M11 5.6a13.5 13.5 0 0 1 10.5 3.9M5.8 13a8.8 8.8 0 0 1 4.4-2.4M15.6 11.2A8.8 8.8 0 0 1 18.2 13M9 16.4a4.3 4.3 0 0 1 6 0M3.5 3.5l17 17"/>
   <circle cx="12" cy="19.5" r="1.25" fill="currentColor" stroke="none"/></symbol>
 <symbol id="wifi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 9.5a13.5 13.5 0 0 1 19 0M5.8 13a8.8 8.8 0 0 1 12.4 0M9 16.4a4.3 4.3 0 0 1 6 0"/>

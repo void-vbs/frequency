@@ -10,17 +10,20 @@ $sha256 = 'BC44E8974191A5A2427D6C979E2DAB08DBB09925F3F435DFA2F0BA3E45B6EB90'
 $target = Join-Path $PSScriptRoot '..\desktop\src-tauri\vendor\vbcable'
 $setup = Join-Path $target 'VBCABLE_Setup_x64.exe'
 
-function Test-Signature([string]$file, [string]$signer) {
+function Test-Signature([string]$file, [string[]]$signers) {
     $signature = Get-AuthenticodeSignature -LiteralPath $file
-    if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notlike "*$signer*") {
-        throw "$file is not signed by $signer ($($signature.Status))."
+    if ($signature.Status -ne 'Valid' -or -not ($signers | Where-Object { $signature.SignerCertificate.Subject -like "*$_*" })) {
+        throw "$file is not signed by $($signers -join ' or ') ($($signature.Status))."
     }
 }
 
 function Test-Package([string]$folder) {
-    foreach ($name in 'VBCABLE_Setup.exe', 'VBCABLE_Setup_x64.exe', 'VBCABLE_ControlPanel.exe', 'vbaudio_cable64_win10.sys') {
+    foreach ($name in 'VBCABLE_Setup.exe', 'VBCABLE_Setup_x64.exe', 'VBCABLE_ControlPanel.exe') {
         Test-Signature (Join-Path $folder $name) 'CN=BUREL VINCENT'
     }
+    # Where VB-CABLE is installed, Windows reports the driver's catalog, signed by
+    # Microsoft, instead of the author's own signature.
+    Test-Signature (Join-Path $folder 'vbaudio_cable64_win10.sys') 'CN=BUREL VINCENT', 'O=Microsoft Corporation'
     Test-Signature (Join-Path $folder 'vbaudio_cable64_win10.cat') 'O=Microsoft Corporation'
 }
 

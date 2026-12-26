@@ -6,7 +6,7 @@
 
 [English below](#english)
 
-> **Versión 0.1.0, primer prototipo.** Probada con un teléfono simulado, todavía no con teléfonos reales. Si algo falla, cuéntalo en [Issues](../../issues).
+> **Versión 0.2.0, prototipo.** Probada con un teléfono simulado, todavía no con teléfonos reales. Si algo falla, cuéntalo en [Issues](../../issues).
 
 ## Instalación rápida
 
@@ -54,8 +54,9 @@ Si todavía aparece como **CABLE Output**, es el mismo micrófono. Para cambiarl
 - Audio sin comprimir: 48 kHz, 16 bits, mono.
 - Corrección de la diferencia entre los relojes del teléfono y la PC, para evitar cortes con el tiempo.
 - Supresión de ruido opcional (RNNoise), que se procesa en tu PC.
+- Cambiador de voz con doce efectos y, si las descargas, cuatro voces con IA en español e inglés. Se procesa en tu PC y no usa la tarjeta gráfica.
 - El audio va cifrado con el protocolo [Noise](https://noiseprotocol.org/), y solo se conectan los teléfonos que vinculaste con el QR.
-- Todo ocurre en tu red local. No hay servidores, cuentas, anuncios ni telemetría.
+- Todo ocurre en tu red local. No hay servidores, cuentas, anuncios ni telemetría. Solo se conecta a internet, a GitHub, si pides descargar las voces con IA.
 
 ## Compilar
 
@@ -75,6 +76,8 @@ Frequency usa la [licencia MIT](LICENSE).
 
 El instalador incluye **[VB-CABLE](https://www.vb-cable.com)**, de VB-Audio Software. VB-CABLE es *donationware* y todas las contribuciones son bienvenidas. No forma parte del código de Frequency ni de su licencia, y su nombre sigue visible entre paréntesis en el micrófono. Para usarlo en empresas o instituciones, consulta [sus condiciones](https://vb-audio.com/Services/licensing.htm).
 
+Las voces con IA usan [Beatrice 2](https://huggingface.co/fierce-cats/beatrice-trainer) (MIT). Son mezclas de muchos hablantes de [LibriTTS-R](https://www.openslr.org/141/) (CC BY 4.0), así que no imitan a nadie. No las uses para engañar a otras personas.
+
 La tipografía es Archivo, con licencia [OFL](design/fonts/OFL.txt).
 
 ---
@@ -93,5 +96,7 @@ You need 64-bit Windows 10 or 11, a phone with Android 8 or later, and both on t
 **The phone can't find the PC?** Mark your Wi-Fi as a **Private network** in Windows settings, and check that you are not on a guest network or a VPN. **No sound from your speakers after installing?** Choose your speakers again in the Windows sound settings.
 
 Audio is uncompressed (48 kHz, 16-bit, mono) and encrypted with the [Noise](https://noiseprotocol.org/) protocol. It never leaves your local network.
+
+It also has a voice changer: twelve effects, and four optional AI voices for Spanish and English that run on your PC without a graphics card. They use [Beatrice 2](https://huggingface.co/fierce-cats/beatrice-trainer) (MIT) and are blends of many speakers from [LibriTTS-R](https://www.openslr.org/141/) (CC BY 4.0), so they imitate nobody. Do not use them to deceive people.
 
 Frequency is under the [MIT license](LICENSE). The installer includes **[VB-CABLE](https://www.vb-cable.com)** by VB-Audio Software. VB-CABLE is donationware, all participations are welcome, and it has [its own terms](https://vb-audio.com/Services/licensing.htm).

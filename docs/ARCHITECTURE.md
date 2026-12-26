@@ -26,9 +26,9 @@ App id: `io.github.frequencymic` (Tauri identifier and Android package).
    microphone foreground service.
 2. Uncompressed PCM, encrypted, one frame per UDP datagram.
 3. PC: jitter buffer (reorder, drop duplicates, conceal losses), clock-drift
-   correction by fine resampling, optional RNNoise (`nnnoiseless`), gain,
-   limiter at -1 dBFS. With gain at 0, suppression off and equal clocks, what
-   comes out is bit for bit what the phone sent, below the limiter's ceiling.
+   correction by fine resampling, optional RNNoise (`nnnoiseless`), optional
+   voice changer, gain, limiter at -1 dBFS. With gain at 0, suppression and voice
+   changer off and equal clocks, what comes out is bit for bit what the phone sent, below the limiter's ceiling.
 4. WASAPI shared output (`cpal`) to the chosen device, by default the one whose
    name contains `CABLE Input`. Other programs record from
    `CABLE Output`, which can be shown as `Frequency` (see "Microphone name").
@@ -43,6 +43,47 @@ audio callback must not lock, allocate or do IO. Speed correction never exceeds
 
 The device is open only while a phone is connected (and 10 s more), because an
 open device keeps Windows from sleeping.
+
+### Voice changer
+
+`crates/frequency-core/src/audio/voice`. It runs on the audio thread, never in
+the device's callback, and everything it needs is allocated at the start.
+
+- Pitch and formants: TD-PSOLA. A tracker (normalised correlation at 12 kHz,
+  60 to 600 Hz) finds the vocal cords' vibrations, each one becomes a grain, and
+  grains are laid closer or further apart (pitch) and read faster or slower
+  (formants). Breath and consonants keep their timing. It adds 25 ms.
+- Effects without a pitch change (radio, telephone, cave) add no delay.
+- `natural` is off: the samples are not touched.
+- A change of voice runs the old and the new one together until the new one is
+  ready, then fades in 20 ms. Turning a control only moves a parameter.
+- `feminine` and `anime` aim at a pitch, so they work from a low or a high voice.
+  They learn the speaker's usual pitch in the first second of speech.
+
+`cargo run --release --example render-voices -- in.wav folder` renders a 48 kHz
+recording with every voice and prints level and cost.
+
+#### Neural voices
+
+The `ai_` voices come from a Rust port of [Beatrice 2](https://huggingface.co/fierce-cats/beatrice-trainer)
+(MIT), in `voice/neural`. Three small networks (9.4 million parameters) run each
+10 ms: one for what is said, one for the pitch, and a vocoder that says it with
+another voice. They work on what was said and not on a language.
+
+- They run on the processor, in the audio thread, and need AVX2, FMA and F16C.
+  On an i3-10105F a step takes 2 ms, a fifth of one core. They add 40 ms.
+- `Neural` holds the networks and all their memory. The app creates it when one of
+  these voices is chosen and hands it to the audio thread.
+- When a step takes more than half of its time on average, the natural voice
+  comes back and `ai.too_slow` is true until another voice is chosen.
+- The voices are averages of six or more speakers of LibriTTS-R (CC BY 4.0). There
+  is no way to imitate a person, and none will be added.
+- The weights, 20 MB, are not in the installer. `scripts/build-voices.py` makes them
+  from the official checkpoints, and the app downloads them when asked, from the
+  release `voices-1` of this repository. Size and SHA-256 are fixed in
+  `desktop/src-tauri/src/voices.rs`.
+
+To compare the port with the original implementation see `voice/neural/tests.rs`.
 
 ## Protocol v1 (UDP, default port 47800)
 
@@ -118,6 +159,10 @@ key and excludes it from backups. Never log keys, tokens or audio.
 | `install_cable` | nothing; runs the bundled VB-CABLE setup |
 | `rename_cable_mic {original}` | `AppState`; `false` shows the microphone as "Frequency", `true` restores its name. Asks for elevation |
 | `start_recording` / `stop_recording` | nothing / path of a WAV file |
+| `read_recording` | bytes of the last finished recording, to play it |
+| `download_voices` | nothing; returns when the AI voices are here |
+| `cancel_voices` | nothing; `download_voices` rejects |
+| `remove_voices` | nothing; an AI voice in use changes to `natural` |
 | `open_recordings` | nothing |
 | `open_url {url}` | nothing; only VB-CABLE's site and GitHub |
 
@@ -126,7 +171,9 @@ PC has no local network),
 `phone_not_found`, `bad_settings`, `save_failed`, `cable_not_bundled`,
 `cable_cancelled`, `cable_failed`, `cable_restart_needed`, `cable_mic_missing`,
 `cable_name_failed`, `not_connected`,
-`already_recording`, `not_recording`, `recording_failed`, `url_not_allowed`,
+`already_recording`, `not_recording`, `recording_failed`, `no_recording`,
+`recording_too_long`, `download_failed`, `download_damaged`,
+`download_cancelled`, `already_downloading`, `url_not_allowed`,
 `open_failed`, `internal`. `install_cable` returns when the device exists.
 
 Events: `state` (`AppState`, on
@@ -145,9 +192,20 @@ type AppState = {
   cable_installed: boolean
   cable_mic: null | { name: string, renamed: boolean } // as other programs show it; null = no such device
   stats: null | { latency_ms: number, loss_pct: number, jitter_ms: number }
+  ai: {                        // the voices of the neural network
+    status: "missing" | "downloading" | "ready" | "unsupported"
+    progress: number           // percent while downloading
+    too_slow: boolean          // the PC cannot keep up, the natural voice is heard
+  }
   settings: {
     gain_db: number            // -20..20, default 0
     noise_suppression: boolean // default false
+    voice: "natural" | "deep" | "high" | "feminine" | "anime" | "squirrel" | "giant"
+      | "monster" | "robot" | "alien" | "radio" | "telephone" | "cave"
+      | "ai_girl" | "ai_anime" | "ai_boy" | "ai_narrator"  // natural until downloaded
+    voice_pitch: number        // -12..12 semitones on top of the voice's own, default 0
+    voice_formant: number      // -6..6 semitones, default 0
+    voice_intensity: number    // 0..100 percent, default 100
     buffer: "low" | "balanced" | "stable"
     output_device: string | null // null = automatic cable
     autostart: boolean
@@ -160,8 +218,8 @@ type AppState = {
 }
 ```
 
-`latency_ms` is an estimate (10 ms frame + half round trip + buffer + device
-block); the UI labels it as approximate. It leaves out what the phone's own
+`latency_ms` is an estimate (10 ms frame + half round trip + buffer + voice
+changer + device block); the UI labels it as approximate. It leaves out what the phone's own
 microphone path and the recording program add.
 
 `levels` pauses while the window is hidden. `status` can be `no_cable` with a

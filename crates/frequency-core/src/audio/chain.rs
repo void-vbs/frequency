@@ -1,6 +1,7 @@
-//! Noise suppression, volume, limiter and level meter.
+//! Noise suppression, voice changer, volume, limiter and level meter.
 
 use super::from_db;
+use super::voice::{Neural, Voice, VoiceSettings};
 use crate::{FRAME, SAMPLE_RATE};
 use nnnoiseless::DenoiseState;
 
@@ -15,6 +16,7 @@ pub const SHORT_BLOCK: usize = 120;
 
 pub struct Chain {
     denoiser: Denoiser,
+    voice: Voice,
     /// Linear gain now, and where it is going.
     gain: f32,
     volume: f32,
@@ -27,6 +29,7 @@ impl Default for Chain {
     fn default() -> Self {
         Self {
             denoiser: Denoiser::default(),
+            voice: Voice::default(),
             gain: 1.0,
             volume: 1.0,
             muted: false,
@@ -49,12 +52,35 @@ impl Chain {
         self.denoiser.wanted = on;
     }
 
+    pub fn set_voice(&mut self, settings: VoiceSettings) {
+        self.voice.set(settings);
+    }
+
+    pub fn set_neural(&mut self, neural: Option<Box<Neural>>) {
+        self.voice.set_neural(neural);
+    }
+
+    pub fn voice_too_slow(&self) -> bool {
+        self.voice.too_slow()
+    }
+
+    /// Part of one core that the neural voice uses.
+    pub fn voice_load(&self) -> f32 {
+        self.voice.load()
+    }
+
+    /// Milliseconds that the current voice adds.
+    pub fn voice_ms(&self) -> f32 {
+        self.voice.delay() as f32 * 1000.0 / SAMPLE_RATE as f32
+    }
+
     pub fn block_size(&self) -> usize {
         if self.denoiser.idle() { SHORT_BLOCK } else { FRAME }
     }
 
     pub fn process(&mut self, samples: &mut [f32]) {
         self.denoiser.process(samples);
+        self.voice.process(samples);
         let target = if self.muted { 0.0 } else { self.volume };
         for sample in samples {
             // Proportional steps keep loud and quiet changes equally smooth.
