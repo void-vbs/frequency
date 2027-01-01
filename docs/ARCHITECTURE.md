@@ -101,6 +101,8 @@ each older than the last. This version does not notice that limit.
   takes over if the network uses more than half of a core.
 - `audio/polish.rs`: high-pass at 75 Hz, a leveller towards -20 dBFS that only
   learns from speech, a soft 3:1 compressor and a light equaliser. No delay.
+  After a pause of 400 ms everything is 15 dB lower until a sound holds for 30 ms.
+  Otherwise, what lifts a quiet voice lifts a knock or a click just as much.
 
 ### Voice changer
 
@@ -229,6 +231,7 @@ type AppState = {
   version: string
   platform: "windows" | "linux"
   firewall: null | "ufw" | "firewalld" // on, and not opened from here yet
+  tiling: boolean // this desktop places windows side by side, so floating_window matters
   pc_name: string
   phone: null | { id: string, name: string, battery: number | null }
   muted: boolean
@@ -250,6 +253,7 @@ type AppState = {
     output_device: string | null // null = automatic cable
     autostart: boolean
     close_to_tray: boolean
+    floating_window: boolean   // default true
     theme: "system" | "light" | "dark"
     lang: "auto" | "es" | "en"
   }
@@ -288,6 +292,10 @@ PipeWire speaks too, so there is one program for both.
   away the voice stops, and never moves to the speakers.
 - **Defaults.** If the server switches to the new devices, the previous ones are
   put back.
+- **Window.** Hyprland, Sway, i3 and the like place windows side by side, except
+  those that can only have one size. `src/window.rs` gives ours a fixed size there,
+  unless Settings says otherwise. They decide when the window appears, so a change
+  hides it and shows it again.
 - **Packages.** Built on Ubuntu 22.04 by `scripts/build-linux.sh`, so they need
   glibc 2.35. The AppImage carries WebKitGTK and GStreamer; the others use the system's.
 

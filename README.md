@@ -55,6 +55,7 @@ El AppImage necesita permiso para ejecutarse: clic derecho, **Propiedades**, **P
 - **No hay que instalar ningún micrófono virtual.** Frequency crea uno llamado **Frequency** mientras está abierto, con PipeWire o PulseAudio, sin permisos de administrador. Solo lleva tu voz: la música y los demás sonidos de la PC no entran en él. La excepción es el canal de graves de un sonido envolvente 5.1, y solo si la PC no tiene otra salida de sonido.
 - **Cortafuegos:** si usas `ufw` o `firewalld`, la pantalla del código te ofrece permitir la conexión. Solo abre el puerto 47800 UDP, y solo para redes privadas. Para quitar después las reglas de `ufw`, búscalas por el comentario `Frequency` en `sudo ufw status numbered`. En `firewalld`, míralas con `sudo firewall-cmd --list-rich-rules`.
 - **Bandeja del sistema:** al cerrar la ventana, Frequency sigue en la bandeja. Si tu escritorio no tiene bandeja, como GNOME sin extensiones, cerrar la ventana cierra el programa. Minimízala para seguir hablando.
+- **Hyprland, Sway, i3 y parecidos:** la ventana flota. Para que se acomode junto a las demás, apaga **Ventana flotante** en Ajustes.
 - **La clave de esta PC** se guarda en `~/.local/share/io.github.frequencymic`, en un archivo que solo tu usuario puede leer. No va cifrada, así que no compartas esa carpeta.
 
 ## Si algo no funciona
@@ -127,6 +128,7 @@ Download a file from the [Linux version](../../releases/tag/v0.4.0), for 64-bit 
 - **There is no virtual cable to install.** Frequency makes a microphone called **Frequency** while it is open, with PipeWire or PulseAudio and no administrator rights. It carries only your voice: music and other sounds of the PC stay out of it. The exception is the bass channel of 5.1 surround sound, and only if the PC has no other sound output.
 - **Firewall:** with `ufw` or `firewalld`, the code's screen offers to let the phone in. It opens only UDP port 47800, and only to private networks.
 - **Tray:** closing the window leaves Frequency in the system tray. On a desktop without one, such as GNOME without extensions, closing the window quits; minimise it to keep talking.
+- **Hyprland, Sway, i3 and the like:** the window floats. To have it arranged with the others, turn off **Floating window** in Settings.
 - **This PC's key** is in `~/.local/share/io.github.frequencymic`, in a file that only your user can read. It is not encrypted, so do not share that folder.
 
 Audio is 48 kHz [Opus](https://opus-codec.org/) at 128 kbit/s, encrypted with the [Noise](https://noiseprotocol.org/) protocol. It never leaves your local network.

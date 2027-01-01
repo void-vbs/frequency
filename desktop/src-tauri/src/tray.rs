@@ -1,6 +1,7 @@
 //! The icon next to the clock.
 
 use crate::app::{App, AppState};
+use crate::window;
 use std::sync::{Arc, Mutex};
 use tauri::image::Image;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
@@ -54,7 +55,7 @@ pub fn show_window_without_tray(handle: &AppHandle) {
                 }
                 std::thread::sleep(std::time::Duration::from_secs(1));
             }
-            show_window(&handle);
+            window::show(&handle);
         });
     }
     #[cfg(not(target_os = "linux"))]
@@ -79,7 +80,7 @@ pub fn create(handle: &AppHandle, app: &Arc<App>) -> tauri::Result<()> {
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(move |handle, event| match event.id().as_ref() {
-            "open" => show_window(handle),
+            "open" => window::show(handle),
             "mute" => {
                 let _ = app.set_muted(!app.state().muted);
             }
@@ -93,20 +94,12 @@ pub fn create(handle: &AppHandle, app: &Arc<App>) -> tauri::Result<()> {
                 ..
             } = event
             {
-                show_window(icon.app_handle());
+                window::show(icon.app_handle());
             }
         })
         .build(handle)?;
     handle.manage(Tray { icon, open, mute, quit, shown: Mutex::new(None) });
     Ok(())
-}
-
-pub fn show_window(handle: &AppHandle) {
-    if let Some(window) = handle.get_webview_window("main") {
-        let _ = window.show();
-        let _ = window.unminimize();
-        let _ = window.set_focus();
-    }
 }
 
 pub fn update(handle: &AppHandle, state: &AppState, spanish: bool) {

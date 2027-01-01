@@ -1,5 +1,5 @@
 // Fake window.__TAURI__ for working on the interface in a browser.
-// ?state=<name>&theme=light|dark&lang=es|en&view=settings|voices&voice=robot&freeze=1&renamed=1&rename=<error code>&linux=1&firewall=1
+// ?state=<name>&theme=light|dark&lang=es|en&view=settings|voices&voice=robot&freeze=1&renamed=1&rename=<error code>&linux=1&firewall=1&tiling=1
 (() => {
   if (window.__TAURI__ || !['localhost', '127.0.0.1'].includes(location.hostname)) return;
   const q = new URLSearchParams(location.search);
@@ -11,12 +11,12 @@
   const micNamed = (renamed) => q.has('linux') ? { name: 'Frequency', renamed: true } : ({ name: renamed ? 'VB-Audio Virtual Cable (Frequency)' : 'CABLE Output (VB-Audio Virtual Cable)', renamed });
   const now = Math.floor(Date.now() / 1000);
   const state = {
-    status: 'connected', error: null, version: '0.4.0', platform: q.has('linux') ? 'linux' : 'windows', firewall: q.has('firewall') ? 'ufw' : null, pc_name: 'ESCRITORIO', phone, muted: false, recording: false,
+    status: 'connected', error: null, version: '0.4.0', platform: q.has('linux') ? 'linux' : 'windows', firewall: q.has('firewall') ? 'ufw' : null, tiling: q.has('tiling'), pc_name: 'ESCRITORIO', phone, muted: false, recording: false,
     cable_installed: true, cable_mic: micNamed(q.has('renamed')), stats: { latency_ms: 58, loss_pct: 0.1, jitter_ms: 4.2 },
     settings: {
       gain_db: 0, noise_suppression: true, studio: true, voice: q.get('voice') ?? 'natural', voice_pitch: Number(q.get('pitch') ?? 0), voice_formant: 0,
       voice_intensity: 100, buffer: 'balanced', output_device: null, autostart: false,
-      close_to_tray: true, theme: q.get('theme') ?? 'system', lang: q.get('lang') ?? 'auto',
+      close_to_tray: true, floating_window: true, theme: q.get('theme') ?? 'system', lang: q.get('lang') ?? 'auto',
     },
     paired: [
       { id: 'a1', name: 'Pixel 8', last_seen: now },

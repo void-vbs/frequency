@@ -376,6 +376,61 @@ mod tests {
         assert_eq!(chain.block_size(), SHORT_BLOCK);
     }
 
+    /// Somebody who is usually quiet stops talking, clicks on "Record a test"
+    /// next to the phone, and talks. The click must not grow with the voice.
+    #[test]
+    fn nothing_pops_before_the_first_words() {
+        const SECOND: usize = SAMPLE_RATE as usize;
+        const CLICK: usize = 11 * SECOND;
+        const WORDS: usize = CLICK + SECOND / 2;
+        let voice = |i: usize| {
+            let t = i as f32 / SAMPLE_RATE as f32;
+            let syllable = (t * 2.5 * std::f32::consts::TAU).sin().max(0.0).sqrt();
+            let tone = |n: i32| (t * 140.0 * n as f32 * std::f32::consts::TAU).sin() / n as f32;
+            0.03 * syllable * (1..12).map(tone).sum::<f32>()
+        };
+        // The dull knock of a finger on a laptop, softer than the voice.
+        let knock = |i: usize| {
+            let t = i as f32 / SAMPLE_RATE as f32;
+            0.02 * (-t / 0.015).exp() * (t * 250.0 * std::f32::consts::TAU).sin()
+        };
+        let (mut x, mut low) = (1_u32, 0.0);
+        let input: Vec<f32> = (0..WORDS + 10 * SECOND)
+            .map(|i| {
+                x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                low += 0.05 * ((x as f32 / u32::MAX as f32 - 0.5) * 0.01 - low);
+                let talking = !(8 * SECOND..WORDS).contains(&i);
+                low + if talking { voice(i) } else { 0.0 } + if i < CLICK { 0.0 } else { knock(i - CLICK) }
+            })
+            .collect();
+        let look = |sound: &[f32]| {
+            let peak = sound.iter().fold(0.0_f32, |a, b| a.max(b.abs()));
+            (peak, sound.windows(2).fold(0.0_f32, |a, w| a.max((w[1] - w[0]).abs())))
+        };
+        for studio in [false, true] {
+            for noise in [false, true] {
+                for gain in [0.0, 3.0, 5.0, 12.0] {
+                    let mut chain = Chain::default();
+                    chain.set_gain_db(gain);
+                    chain.set_studio(studio);
+                    chain.set_noise_suppression(noise);
+                    let mut data = input.clone();
+                    data.chunks_mut(FRAME).for_each(|b| chain.process(b));
+                    let click = look(&data[CLICK..WORDS]);
+                    let words = look(&data[WORDS..WORDS + SECOND / 2]);
+                    let steady = look(&data[WORDS + 8 * SECOND..]);
+                    let case = format!(
+                        "studio {studio}, noise {noise}, {gain} dB: click {click:.3?}, first words {words:.3?}, steady {steady:.3?}"
+                    );
+                    println!("{case}");
+                    let most = if studio { 0.16 } else { 0.4 };
+                    assert!(click.0 < steady.0 * most && click.1 < steady.1 * most, "{case}");
+                    assert!(words.0 < steady.0 * 1.15 && words.1 < steady.1 * 1.15, "{case}");
+                }
+            }
+        }
+    }
+
     /// Clicks like those of a keyboard, which RNNoise lets through.
     #[cfg(feature = "deep")]
     #[test]

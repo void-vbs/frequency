@@ -1,6 +1,10 @@
 //! What a studio does to a voice: takes out rumble, evens the volume, tames the
 //! peaks and adds a little air. It adds no delay, and it only learns the volume
 //! from speech, so it does not raise the noise between sentences.
+//!
+//! What makes a quiet voice loud would do the same to a knock on the table or a
+//! click of the mouse. So after a pause every sound waits aside, much lower,
+//! for the few hundredths of a second that tell a voice from a knock.
 
 use super::from_db;
 use super::voice::effects::Biquad;
@@ -11,10 +15,23 @@ const MOST_DOWN: f32 = -10.0;
 const MOST_UP: f32 = 18.0;
 /// Under this there is no speech worth following.
 const SILENCE: f32 = -55.0;
-/// Speech stands at least this much above the quiet moments.
+/// Speech stands at least this much above the quiet moments. To be let through,
+/// though not to learn from it, half is enough.
 const ABOVE_FLOOR: f32 = 12.0;
+/// Under this the floor makes no difference, and a pause or a gap in the network
+/// would only make the room's noise look like speech when it comes back.
+const LOWEST_FLOOR: f32 = SILENCE - ABOVE_FLOOR;
+/// What is this close to how loud somebody talks, in dB, is them too.
+const LIKE_SPEECH: f32 = 6.0;
 /// Level is looked at every 10 ms.
 const HOP: u32 = 480;
+/// Looks that a sound has to hold for to be a voice. A knock fades at once.
+const HOLDS: u32 = 3;
+const FADES: f32 = 2.0;
+/// Looks without a voice that make a pause.
+const PAUSE: u32 = 40;
+/// Volume of what has not proved to be a voice, -15 dB.
+const ASIDE: f32 = 0.178;
 /// The compressor starts here, 3:1, with a soft knee.
 const THRESHOLD: f32 = -20.0;
 const KNEE: f32 = 8.0;
@@ -32,6 +49,13 @@ pub struct Polish {
     count: u32,
     /// Level of the quiet moments, in dBFS.
     floor: f32,
+    /// The look before this one, and for how many the sound has held.
+    before: f32,
+    held: u32,
+    /// Looks since the last voice.
+    quiet: u32,
+    /// Follows from `ASIDE` to 1 whether somebody is talking.
+    presence: f32,
     speech: f32,
     /// Volume in dB, and the linear one that follows it sample by sample.
     level_db: f32,
@@ -51,8 +75,12 @@ impl Default for Polish {
             air: Biquad::high_shelf(5500.0, 3.0),
             energy: 0.0,
             count: 0,
-            // The first moment counts as quiet, until something quieter comes.
-            floor: 0.0,
+            // A room with some noise, until this one is known.
+            floor: -50.0,
+            before: -100.0,
+            held: 0,
+            quiet: PAUSE,
+            presence: ASIDE,
             speech: TARGET,
             level_db: 0.0,
             level: 1.0,
@@ -76,12 +104,16 @@ impl Polish {
         }
         // Coefficients of 4 and 150 ms.
         let (attack, release) = (0.0052, 0.000_139);
+        // And of 8 and 150 ms.
+        let (come, go) = (0.0026, 0.000_139);
         let step = if self.wanted { 1.0 } else { -1.0 } / 960.0;
         for sample in samples {
             let clean = self.mud.process(self.rumble.process(*sample));
             self.follow(clean);
             self.level += (from_db(self.level_db) - self.level) * 0.001;
-            let even = clean * self.level;
+            self.presence +=
+                if self.quiet < PAUSE { (1.0 - self.presence) * come } else { (ASIDE - self.presence) * go };
+            let even = clean * self.level * self.presence;
 
             self.peak = even.abs().max(self.peak * 0.9995);
             let over = super::to_db(self.peak * 0.707) - THRESHOLD;
@@ -111,9 +143,17 @@ impl Polish {
         }
         let now = super::to_db((self.energy / HOP as f32).sqrt());
         (self.energy, self.count) = (0.0, 0);
-        // The floor falls at once and rises 3 dB a second.
-        self.floor = if now < self.floor { now.max(-90.0) } else { (self.floor + 0.03).min(now) };
-        if now < SILENCE || now < self.floor + ABOVE_FLOOR {
+        // It falls 30 dB a second, so that a gap in the network changes little,
+        // and rises 6.
+        self.floor = now.clamp(self.floor - 0.3, self.floor + 0.06).max(LOWEST_FLOOR);
+        // A long note ends up looking like the floor, but not its loudness.
+        let least = (self.floor + ABOVE_FLOOR / 2.0).min(self.speech - LIKE_SPEECH);
+        let sounds = now > SILENCE.max(least);
+        let holds = sounds && now > self.before - FADES;
+        self.before = now;
+        self.held = if holds { self.held + 1 } else { 0 };
+        self.quiet = if self.held >= HOLDS { 0 } else { (self.quiet + 1).min(PAUSE) };
+        if !sounds || now < self.floor + ABOVE_FLOOR || self.quiet == PAUSE {
             return;
         }
         // Loud syllables say more about the volume than the quiet ones.
@@ -169,6 +209,53 @@ mod tests {
         let out = run(hum);
         // Only the fixed part of the compressor, and not the 18 dB it could add.
         assert!(rms_db(&out[9 * 48_000..]) < -51.0 + 8.0, "{}", rms_db(&out[9 * 48_000..]));
+    }
+
+    /// Dull noise of a room, with this level.
+    fn room(seconds: usize, level_db: f32) -> Vec<f32> {
+        let (mut x, mut low) = (1_u32, 0.0);
+        let noise: Vec<f32> = (0..seconds * 48_000)
+            .map(|_| {
+                x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                low += 0.2 * (x as f32 / u32::MAX as f32 - 0.5 - low);
+                low
+            })
+            .collect();
+        let gain = from_db(level_db - rms_db(&noise));
+        noise.into_iter().map(|s| s * gain).collect()
+    }
+
+    #[test]
+    fn noise_is_not_raised_after_silence_or_gaps() {
+        for (name, silent) in [
+            ("the start", (|i| i < 3 * 48_000) as fn(usize) -> bool),
+            ("gaps in the network", |i| i % 48_000 < 4800),
+        ] {
+            let mut data = room(12, -48.0);
+            data.iter_mut().enumerate().filter(|(i, _)| silent(*i)).for_each(|(_, s)| *s = 0.0);
+            let out = rms_db(&run(data)[10 * 48_000 + 24_000..11 * 48_000]);
+            println!("noise after {name}: {out:.1}");
+            assert!(out < -48.0 + 3.0, "{out} after {name}");
+        }
+    }
+
+    #[test]
+    fn a_voice_comes_through_at_once_even_in_a_noisy_room() {
+        let mut data = room(4, -45.0);
+        let voice: Vec<f32> = (0..96_000).map(|i| 0.03 * (i as f32 * 0.02).sin()).collect();
+        data[96_000..].iter_mut().zip(&voice).for_each(|(s, v)| *s += v);
+        let out = run(data);
+        let (start, later) = (rms_db(&out[96_000 + 2880..][..1440]), rms_db(&out[96_000 + 4800..][..9600]));
+        assert!(start > later - 2.0, "{start} and then {later}");
+    }
+
+    #[test]
+    fn a_long_note_does_not_fade() {
+        let mut data = speech(6, 0.3, 0.0);
+        data.extend((0..10 * 48_000).map(|i| 0.1 * (i as f32 * 0.03).sin()));
+        let out = run(data);
+        let (start, end) = (rms_db(&out[7 * 48_000..8 * 48_000]), rms_db(&out[15 * 48_000..]));
+        assert!((start - end).abs() < 2.0, "{start} and then {end}");
     }
 
     #[test]
