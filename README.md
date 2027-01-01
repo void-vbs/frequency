@@ -135,4 +135,6 @@ Audio is 48 kHz [Opus](https://opus-codec.org/) at 128 kbit/s, encrypted with th
 
 It also removes background noise, typing included, evens your volume and has a voice changer with twelve effects.
 
+I made Frequency with a lot of help from Claude, Anthropic's AI. I decide what it does and I test it. Reviews of the code are welcome.
+
 Frequency is under the [MIT license](LICENSE). The Windows installer includes **[VB-CABLE](https://www.vb-cable.com)** by VB-Audio Software. VB-CABLE is donationware, all participations are welcome, and it has [its own terms](https://vb-audio.com/Services/licensing.htm).
