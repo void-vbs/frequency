@@ -585,7 +585,7 @@ mod tests {
 
     #[test]
     fn the_installer_uses_the_same_arguments() {
-        let hooks = include_str!("../installer/hooks.nsh");
+        let hooks = include_str!("../../installer/hooks.nsh");
         for (task, _) in Task::ALL {
             let argument = task.argument();
             assert_eq!(Task::from_arguments(["x".into(), argument.clone()].into_iter()), Some(task));
