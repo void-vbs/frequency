@@ -1494,7 +1494,7 @@ dependencies = [
 
 [[package]]
 name = "frequency-android"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "frequency-core",
  "jni 0.22.5",
@@ -1503,7 +1503,7 @@ dependencies = [
 
 [[package]]
 name = "frequency-core"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "base64 0.23.1",
  "deep_filter",
@@ -1526,7 +1526,7 @@ dependencies = [
 
 [[package]]
 name = "frequency-desktop"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "cpal",
  "frequency-core",

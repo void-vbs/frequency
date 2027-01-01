@@ -11,7 +11,7 @@
   const micNamed = (renamed) => q.has('linux') ? { name: 'Frequency', renamed: true } : ({ name: renamed ? 'VB-Audio Virtual Cable (Frequency)' : 'CABLE Output (VB-Audio Virtual Cable)', renamed });
   const now = Math.floor(Date.now() / 1000);
   const state = {
-    status: 'connected', error: null, version: '0.4.0', platform: q.has('linux') ? 'linux' : 'windows', firewall: q.has('firewall') ? 'ufw' : null, tiling: q.has('tiling'), pc_name: 'ESCRITORIO', phone, muted: false, recording: false,
+    status: 'connected', error: null, version: '0.5.0', platform: q.has('linux') ? 'linux' : 'windows', firewall: q.has('firewall') ? 'ufw' : null, tiling: q.has('tiling'), pc_name: 'ESCRITORIO', phone, muted: false, recording: false,
     cable_installed: true, cable_mic: micNamed(q.has('renamed')), stats: { latency_ms: 58, loss_pct: 0.1, jitter_ms: 4.2 },
     settings: {
       gain_db: 0, noise_suppression: true, studio: true, voice: q.get('voice') ?? 'natural', voice_pitch: Number(q.get('pitch') ?? 0), voice_formant: 0,
