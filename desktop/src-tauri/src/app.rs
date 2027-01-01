@@ -60,6 +60,7 @@ struct Stats {
     latency_ms: f32,
     loss_pct: f32,
     jitter_ms: f32,
+    weak_signal: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -362,6 +363,7 @@ impl App {
                     latency_ms: s.latency_ms.round(),
                     loss_pct: round(stats.loss_pct),
                     jitter_ms: round(stats.jitter_ms),
+                    weak_signal: s.weak_signal,
                 })
             }),
             phone: snapshot.and_then(|s| s.phone).map(|p| Phone {
@@ -766,6 +768,7 @@ mod tests {
             muted: false,
             stats: None,
             latency_ms: 0.0,
+            weak_signal: false,
             levels: Default::default(),
         };
         assert_eq!(status(&inner, None), ("starting", None));
