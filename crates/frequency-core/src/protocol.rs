@@ -2,6 +2,7 @@
 //! returns `None` instead of panicking.
 
 use crate::FRAME;
+use crate::codec::{OPUS_BYTES, OpusFrame};
 use serde::{Deserialize, Serialize};
 
 pub const VERSION: u8 = 1;
@@ -12,6 +13,11 @@ pub const DATA_HEADER: usize = 2 + 4 + 8;
 pub const AEAD_TAG: usize = 16;
 /// kind, seq, flags, samples.
 pub const AUDIO_BODY: usize = 1 + 4 + 1 + FRAME * 2;
+/// Opus frames that fit in one datagram.
+pub const MAX_BUNDLE: usize = 8;
+/// Age and flag, then the frame.
+const OPUS_ENTRY: usize = 1 + OPUS_BYTES;
+const MUTED: u8 = 0x80;
 const MAX_NAME_CHARS: usize = 64;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,6 +86,9 @@ pub fn write_data_header(out: &mut [u8; DATA_HEADER], session: u32, nonce: u64) 
 pub struct Hello {
     pub name: String,
     pub session: u32,
+    /// This side can receive `OPUS` messages. Missing before 0.5.
+    #[serde(default)]
+    pub opus: bool,
 }
 
 impl Hello {
@@ -115,6 +124,9 @@ pub struct Ping {
     /// Last round trip the phone measured, so the PC can estimate latency.
     #[serde(default)]
     pub rtt: Option<u32>,
+    /// Strength of the phone's Wi-Fi, in dBm.
+    #[serde(default)]
+    pub signal: Option<i32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -125,6 +137,9 @@ pub struct Pong {
     pub mute_request: Option<bool>,
     #[serde(default)]
     pub level_db: f32,
+    /// Percentage of the last seconds that the PC had to make up.
+    #[serde(default)]
+    pub loss: Option<f32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -156,6 +171,22 @@ impl ByeReason {
     }
 }
 
+/// Frames of an `OPUS` message, oldest first: how many frames before `seq`,
+/// whether the phone was muted, and the contents.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OpusFrames<'a>(&'a [[u8; OPUS_ENTRY]]);
+
+impl<'a> Iterator for OpusFrames<'a> {
+    type Item = (u8, bool, &'a OpusFrame);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let (entry, rest) = self.0.split_first()?;
+        self.0 = rest;
+        let (head, frame) = entry.split_first()?;
+        Some((head & !MUTED, head & MUTED != 0, frame.try_into().ok()?))
+    }
+}
+
 /// Decrypted content of a DATA packet.
 #[derive(Debug, PartialEq)]
 pub enum Message<'a> {
@@ -164,6 +195,10 @@ pub enum Message<'a> {
         muted: bool,
         /// `FRAME` little endian i16 samples.
         pcm: &'a [u8],
+    },
+    Opus {
+        seq: u32,
+        frames: OpusFrames<'a>,
     },
     Ping(Ping),
     Pong(Pong),
@@ -187,6 +222,14 @@ impl<'a> Message<'a> {
             0x03 => serde_json::from_slice(body).ok().map(Message::Pong),
             0x04 => serde_json::from_slice(body).ok().map(Message::Control),
             0x05 => Some(Message::Bye(ByeReason::parse(body))),
+            0x06 => {
+                let (seq, rest) = body.split_first_chunk::<4>()?;
+                let (entries, extra) = rest.as_chunks::<OPUS_ENTRY>();
+                if !extra.is_empty() || !(1..=MAX_BUNDLE).contains(&entries.len()) {
+                    return None;
+                }
+                Some(Message::Opus { seq: u32::from_le_bytes(*seq), frames: OpusFrames(entries) })
+            }
             _ => None,
         }
     }
@@ -206,6 +249,11 @@ impl<'a> Message<'a> {
                 out.extend_from_slice(pcm);
                 out
             }
+            Message::Opus { seq, frames } => {
+                let mut out = Vec::new();
+                encode_opus(&mut out, *seq, frames.clone());
+                out
+            }
             Message::Ping(v) => json(0x02, v),
             Message::Pong(v) => json(0x03, v),
             Message::Control(v) => json(0x04, v),
@@ -220,6 +268,18 @@ pub fn encode_audio(out: &mut [u8; AUDIO_BODY], seq: u32, muted: bool, samples: 
     out[5] = u8::from(muted);
     for (chunk, sample) in out[6..].as_chunks_mut::<2>().0.iter_mut().zip(samples) {
         *chunk = sample.to_le_bytes();
+    }
+}
+
+/// Fills `out`, which must be empty. Without frames it stays so.
+pub fn encode_opus<'a>(out: &mut Vec<u8>, seq: u32, frames: impl Iterator<Item = (u8, bool, &'a OpusFrame)>) {
+    for (age, muted, frame) in frames.take(MAX_BUNDLE) {
+        if out.is_empty() {
+            out.push(0x06);
+            out.extend(seq.to_le_bytes());
+        }
+        out.push(age | if muted { MUTED } else { 0 });
+        out.extend_from_slice(frame);
     }
 }
 
@@ -295,13 +355,17 @@ mod tests {
     #[test]
     fn message_round_trip() {
         for message in [
-            Message::Ping(Ping { t: 7, muted: true, battery: Some(80), rtt: Some(4) }),
-            Message::Pong(Pong { t: 7, mute_request: Some(false), level_db: -12.5 }),
+            Message::Ping(Ping { t: 7, muted: true, battery: Some(80), rtt: Some(4), signal: Some(-60) }),
+            Message::Pong(Pong { t: 7, mute_request: Some(false), level_db: -12.5, loss: Some(0.5) }),
             Message::Control(Control { muted: true }),
             Message::Bye(ByeReason::Replaced),
         ] {
             assert_eq!(Message::parse(&message.encode()), Some(message));
         }
+        // Before 0.5 these messages had fewer fields.
+        let old = Ping { t: 1, muted: false, battery: None, rtt: None, signal: None };
+        assert_eq!(Message::parse(b"\x02{\"t\":1,\"muted\":false}"), Some(Message::Ping(old)));
+        assert!(!Hello::parse(b"{\"name\":\"a\",\"session\":1}").unwrap().opus);
         assert_eq!(Message::parse(&[0x05]), Some(Message::Bye(ByeReason::User)));
 
         let samples: [i16; FRAME] = std::array::from_fn(|i| (i as i16) * 68 - 16000);
@@ -313,6 +377,27 @@ mod tests {
         for (a, b) in decode_pcm(pcm).iter().zip(samples) {
             assert_eq!(*a * 32768.0, f32::from(b));
         }
+    }
+
+    #[test]
+    fn opus_round_trip() {
+        let frames: Vec<OpusFrame> = (0..MAX_BUNDLE as u8).map(|i| [i; OPUS_BYTES]).collect();
+        let sent: Vec<_> = frames.iter().rev().map(|f| (f[0], f[0] == 2, f)).collect();
+        let mut body = Vec::new();
+        encode_opus(&mut body, 42, sent.iter().copied());
+        assert!(DATA_HEADER + body.len() + AEAD_TAG <= MAX_PACKET);
+        let Some(Message::Opus { seq: 42, frames }) = Message::parse(&body) else { panic!() };
+        assert_eq!(frames.clone().collect::<Vec<_>>(), sent);
+        assert_eq!(Message::Opus { seq: 42, frames }.encode(), body);
+        for len in 0..body.len() {
+            let whole = len > 5 && (len - 5) % OPUS_ENTRY == 0;
+            assert_eq!(Message::parse(&body[..len]).is_some(), whole, "{len}");
+        }
+        body.extend([0; OPUS_ENTRY]);
+        assert_eq!(Message::parse(&body), None, "too many");
+        body.clear();
+        encode_opus(&mut body, 42, std::iter::empty());
+        assert!(body.is_empty());
     }
 
     #[test]

@@ -105,6 +105,10 @@ pub fn is_in_spanish() -> bool {
     unsafe { GetUserDefaultUILanguage() & 0x3ff == 0x0a }
 }
 
+pub fn tiles_windows() -> bool {
+    false
+}
+
 pub fn computer_name() -> String {
     std::env::var("COMPUTERNAME").unwrap_or_else(|_| "PC".into())
 }

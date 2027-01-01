@@ -24,12 +24,13 @@ App id: `io.github.frequencymic` (Tauri identifier and Android package).
 
 1. Android `AudioRecord`, 48 kHz, mono, 16-bit, 10 ms frames (480 samples), in a
    microphone foreground service.
-2. Uncompressed PCM, encrypted, one frame per UDP datagram.
+2. Opus at 128 kbit/s, low delay (2.5 ms), encrypted. Uncompressed PCM with a PC
+   from before 0.5. See "The network".
 3. PC: jitter buffer (reorder, drop duplicates, conceal losses), clock-drift
    correction by fine resampling, optional noise suppression and studio
    sound (see "Noise and studio sound"), optional
    voice changer, gain, limiter at -1 dBFS. With gain at 0, suppression and voice
-   changer off and equal clocks, what comes out is bit for bit what the phone sent, below the limiter's ceiling.
+   changer off and equal clocks, what comes out is bit for bit what was decoded, below the limiter's ceiling.
 4. WASAPI shared output (`cpal`) to the chosen device, by default the one whose
    name contains `CABLE Input`. Other programs record from
    `CABLE Output`, which can be shown as `Frequency` (see "Microphone name").
@@ -45,12 +46,51 @@ audio callback must not lock, allocate or do IO. Speed correction never exceeds
 The device is open only while a phone is connected (and 10 s more), because an
 open device keeps Windows from sleeping.
 
-### Lost packets
+### The network
 
-Wi-Fi drops packets in short bursts. Every audio frame is sent again 20 ms
-later, byte for byte except its counter, and the receiver drops whichever copy
-comes second. It doubles the traffic, to about 1.6 Mbit/s, and adds no delay when
-nothing is lost. The protocol is the same, so either side can be older.
+Measured on a real one: no packet was lost, but about once a second nothing came
+from the phone for 30 to 100 ms, and then everything at once, as if its radio had
+left the channel. Wi-Fi also loses short bursts, and sometimes somebody else takes
+the channel for seconds. `stream.rs` holds the sending side and has no sockets or clocks, so
+`tests/network.rs` runs all of this in simulated time.
+
+- **Less traffic.** Each packet carries its frame and the three before it, so a
+  burst of three is repaired with no packet of its own. That is 105 packets and
+  0.57 Mbit/s with every header, against 202 and 1.64 up to 0.4.
+- **Nothing old waits.** Sending never blocks, and the system's send buffer is
+  small. What does not fit goes inside a later packet, up to 80 ms old.
+- **Holding back.** The phone pings every 200 ms. If two answers
+  in a row take over 50 ms, packets are waiting in a queue somewhere, perhaps
+  one that no program can see: the phone sends one
+  packet of eight frames every 40 ms, each frame twice, and goes back after 5
+  calm seconds, or more if that turned out to be too soon. With 300 ms waiting,
+  or no answer in 1.5 s, it sends only pings until the queue is empty.
+- **Learning the stalls.** The buffer covers the second worst lateness of the
+  last 30 s, up to the limits above. It grows inside the gap that taught it,
+  without skipping anything, and shrinks 2 ms per second once the network is calm.
+- **Priority.** Both sides mark their packets as voice (DSCP EF). Linux and
+  Android turn it into a better Wi-Fi queue. Windows ignores it.
+- **Codec.** `unsafe-libopus` is libopus 1.3.1 translated to Rust by a tool, so
+  it builds everywhere with cargo alone. It is as `unsafe` as C: `codec.rs` only
+  gives it frames of one size and kind, and only from paired phones. The size is
+  constant because a variable one would tell something about what is said.
+- **Status.** Advice about going closer to the router is shown only if the phone
+  says that its signal is under -72 dBm.
+
+| Simulated, in balanced mode | 0.4 | now |
+|---|---|---|
+| Stalls, 2 min: gaps | 53 | 9, seven of them in the first 15 s |
+| Stalls and 3 % lost, 2 min: gaps | 56 | 9 |
+| 3 s of congestion: audio lost in that minute | 8.0 % | 0.8 % |
+| 20 s of congestion: audio lost in that minute | 55 % | 2.2 % |
+| The same: worst round trip | 12.5 s | 0.2 s |
+
+Time in the buffer with stalls goes from about 78 to 102 ms. That is the price.
+
+Version 0.4 over real sockets in a network limited to 1 Mbit/s for 12 s (`tc netem`
+in its own network namespace) lost half of the audio and showed round trips of
+9999 ms without ever disconnecting: its queue grew slowly, so answers kept coming,
+each older than the last. This version does not notice that limit.
 
 ### Noise and studio sound
 
@@ -61,6 +101,8 @@ nothing is lost. The protocol is the same, so either side can be older.
   takes over if the network uses more than half of a core.
 - `audio/polish.rs`: high-pass at 75 Hz, a leveller towards -20 dBFS that only
   learns from speech, a soft 3:1 compressor and a light equaliser. No delay.
+  After a pause of 400 ms everything is 15 dB lower until a sound holds for 30 ms.
+  Otherwise, what lifts a quiet voice lifts a knock or a click just as much.
 
 ### Voice changer
 
@@ -98,8 +140,10 @@ Header: `type u8`, `version u8 = 1`.
   Pairing: `Noise_IKpsk2_25519_ChaChaPoly_BLAKE2s`. Reconnecting:
   `Noise_IK_25519_ChaChaPoly_BLAKE2s`. The phone initiates; the PC's static
   public key comes from the QR code. The prologue is `frequency/1`.
-- The payload of message 1 is JSON `{name, session}`: the phone's name and the
-  session id it uses to receive. The payload of message 2 is the same for the PC.
+- The payload of message 1 is JSON `{name, session, opus}`: the phone's name, the
+  session id it uses to receive and whether it understands `OPUS`, false when
+  missing. The payload of message 2 is the same for the PC. Unknown fields are
+  ignored, here and in every other JSON.
 - DATA uses stateless transport with explicit nonces and a 1024-wide replay
   window per direction.
 - A pairing token is 32 random bytes, valid for 120 s and one use. With IKpsk2
@@ -119,14 +163,19 @@ Header: `type u8`, `version u8 = 1`.
     the phone sends no audio, only PING.
     `seq` keeps counting while muted, at the pace of the microphone. The first
     three frames of a mute are sent with the flag set, the first one fading out.
-  - `0x02 PING` (phone, every 500 ms): JSON `{t, muted, battery, rtt}`. `battery`
-    (percent) and `rtt` (last round trip, ms) may be null.
-  - `0x03 PONG` (PC): JSON `{t, mute_request, level_db}`. `mute_request` is null
+  - `0x02 PING` (phone, every 200 ms): JSON
+    `{t, muted, battery, rtt, signal}`. `battery` (percent), `rtt` (usual round trip,
+    ms) and `signal` (the phone's Wi-Fi, dBm) may be null or missing.
+  - `0x03 PONG` (PC): JSON `{t, mute_request, level_db, loss}`. `loss` is the
+    percentage of the last 5 s that had to be made up, and may be missing. `mute_request` is null
     unless the PC asked for a mute state the phone has not confirmed yet.
   - `0x04 CONTROL` (PC): JSON `{muted: bool}`
   - `0x05 BYE`: `reason u8`: 0 ended by the user, 1 the program is closing (the
     phone keeps trying), 2 replaced by another phone, 3 pairing deleted
-- 3 s without valid packets means the connection is lost; the phone reconnects
+  - `0x06 OPUS`: `seq u32`, then 1 to 8 frames, oldest first, each `age u8` (bit 7:
+    muted; the rest: how many frames before `seq`) and 160 bytes. Only sent to a PC
+    that said `opus`.
+- 5 s without valid packets means the connection is lost; the phone reconnects
   on its own until the user stops it.
 
 QR content, also usable as a deep link (the app must then ask the user to
@@ -182,13 +231,15 @@ type AppState = {
   version: string
   platform: "windows" | "linux"
   firewall: null | "ufw" | "firewalld" // on, and not opened from here yet
+  tiling: boolean // this desktop places windows side by side, so floating_window matters
   pc_name: string
   phone: null | { id: string, name: string, battery: number | null }
   muted: boolean
   recording: boolean
   cable_installed: boolean
   cable_mic: null | { name: string, renamed: boolean } // as other programs show it; null = no such device
-  stats: null | { latency_ms: number, loss_pct: number, jitter_ms: number }
+  stats: null | { latency_ms: number, loss_pct: number, jitter_ms: number,
+    weak_signal: boolean } // the phone is too far from its router
   settings: {
     gain_db: number            // -20..20, default 0
     noise_suppression: boolean // default true
@@ -202,6 +253,7 @@ type AppState = {
     output_device: string | null // null = automatic cable
     autostart: boolean
     close_to_tray: boolean
+    floating_window: boolean   // default true
     theme: "system" | "light" | "dark"
     lang: "auto" | "es" | "en"
   }
@@ -240,6 +292,10 @@ PipeWire speaks too, so there is one program for both.
   away the voice stops, and never moves to the speakers.
 - **Defaults.** If the server switches to the new devices, the previous ones are
   put back.
+- **Window.** Hyprland, Sway, i3 and the like place windows side by side, except
+  those that can only have one size. `src/window.rs` gives ours a fixed size there,
+  unless Settings says otherwise. They decide when the window appears, so a change
+  hides it and shows it again.
 - **Packages.** Built on Ubuntu 22.04 by `scripts/build-linux.sh`, so they need
   glibc 2.35. The AppImage carries WebKitGTK and GStreamer; the others use the system's.
 
@@ -261,6 +317,8 @@ data class EngineState(
   val pcName: String? = null,
   val muted: Boolean = false,
   val rttMs: Int? = null,
+  val lossPct: Float? = null,          // null with a PC from before 0.5
+  val weakSignal: Boolean = false,
   val pcs: List<PairedPc> = emptyList(),
   val micMode: MicMode = MicMode.Natural,
   val rawSupported: Boolean = false,

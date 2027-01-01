@@ -25,7 +25,11 @@ internal object NativeBridge {
     @JvmStatic external fun nextEvent(handle: Long, timeoutMs: Int): String?
     @JvmStatic external fun setMuted(handle: Long, muted: Boolean)
     @JvmStatic external fun setBattery(handle: Long, percent: Int)
+    /** Wi-Fi strength in dBm, or [Int.MIN_VALUE] when unknown. */
+    @JvmStatic external fun setSignal(handle: Long, dbm: Int)
     @JvmStatic external fun networkChanged(handle: Long)
     @JvmStatic external fun rttMs(handle: Long): Int
+    /** -1 when unknown. */
+    @JvmStatic external fun lossPct(handle: Long): Float
     @JvmStatic external fun stop(handle: Long)
 }

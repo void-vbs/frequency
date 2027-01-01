@@ -56,7 +56,8 @@
     <string name="disconnect">Disconnect</string>
     <string name="quality_good">Good connection</string>
     <string name="quality_fair">Fair connection</string>
-    <string name="quality_poor">Weak connection. Move closer to the router</string>
+    <string name="quality_poor">Unstable connection. The network stalls now and then</string>
+    <string name="quality_weak">Weak signal. Move closer to the router</string>
     <string name="quality_measuring">Measuring the connection</string>
     <string name="screen_off">You can turn the screen off, the microphone keeps working.</string>
     <string name="mode_title">How the microphone sounds</string>

@@ -7,7 +7,9 @@ use common::{Random, largest_step, window_snrs};
 use frequency_core::FRAME;
 use frequency_core::crypto::{Identity, Initiator, Responder};
 use frequency_core::pairing::PairingUri;
-use frequency_core::protocol::{MAX_PACKET, Message, Packet, PacketType, Ping, handshake_packet};
+use frequency_core::protocol::{
+    AUDIO_BODY, MAX_PACKET, Message, Packet, PacketType, Ping, encode_audio, handshake_packet,
+};
 use frequency_core::receiver::{Event, PairedPhone, Phase, Receiver, ReceiverConfig, StartError};
 use frequency_core::sender::{End, KnownPc, Sender, SenderConfig, SenderEvent, Target};
 use std::net::{Ipv4Addr, SocketAddr, UdpSocket};
@@ -207,8 +209,9 @@ fn pairs_and_streams_through_a_bad_network() {
     }
     let stats = snapshot.stats.unwrap();
     // Generous, since a busy build machine adds its own hiccups.
-    assert!(median > 40.0);
-    assert!(stats.loss_pct < 1.0, "every frame is sent twice");
+    // Opus leaves this tone at 36 dB.
+    assert!(median > 33.0);
+    assert!(stats.loss_pct < 1.0, "every frame travels four times");
     assert!(snapshot.latency_ms > 20.0 && snapshot.latency_ms < 180.0);
     assert!((snapshot.levels.peak_db + 6.2).abs() < 1.5);
     assert!(sender.rtt_ms().is_some());
@@ -307,7 +310,7 @@ fn replayed_handshakes_do_not_cut_the_session() {
     let hello = init.read(answer).unwrap();
     let mut session = init.finish(hello.session).unwrap();
     assert_ne!(receiver.snapshot().phase, Phase::Connected, "an answer alone proves nothing");
-    let ping = Message::Ping(Ping { t: 1, muted: false, battery: Some(10), rtt: None });
+    let ping = Message::Ping(Ping { t: 1, muted: false, battery: Some(10), rtt: None, signal: None });
     let mut packet = [0; MAX_PACKET];
     let len = session.seal_message(&ping, &mut packet).unwrap();
     let recorded_data = packet[..len].to_vec();
@@ -334,6 +337,39 @@ fn replayed_handshakes_do_not_cut_the_session() {
         pongs += usize::from(matches!(Packet::parse(&buffer[..len]), Some(Packet::Data { .. })));
     }
     assert_eq!(pongs, 2);
+}
+
+#[test]
+fn a_phone_from_before_opus_still_works() {
+    let id = Identity::generate().unwrap();
+    let known = PairedPhone { key: id.public, name: "x".into(), last_seen: 0 };
+    let (receiver, _, pc) = receiver(vec![known]);
+    let to = localhost(receiver.port());
+    let socket = UdpSocket::bind(localhost(0)).unwrap();
+    socket.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+    let mut buffer = [0; 2000];
+    let mut init = Initiator::new(&id, &pc.public, None, "x").unwrap();
+    socket.send_to(&handshake_packet(PacketType::HelloInit, &init.message), to).unwrap();
+    let len = socket.recv(&mut buffer).unwrap();
+    let Some(Packet::Handshake(_, answer)) = Packet::parse(&buffer[..len]) else { panic!() };
+    let hello = init.read(answer).unwrap();
+    let mut session = init.finish(hello.session).unwrap();
+
+    // What version 0.3 sends, byte for byte.
+    let mut packet = [0; MAX_PACKET];
+    let ping = b"\x02{\"t\":1,\"muted\":false,\"battery\":50,\"rtt\":4}";
+    let len = session.seal(ping, &mut packet).unwrap();
+    socket.send_to(&packet[..len], to).unwrap();
+    every_frame(1.0, 50, |seq| {
+        let mut body = [0; AUDIO_BODY];
+        encode_audio(&mut body, seq, false, &[16_384; FRAME]);
+        let len = session.seal(&body, &mut packet).unwrap();
+        socket.send_to(&packet[..len], to).unwrap();
+    });
+    let snapshot = receiver.snapshot();
+    assert_eq!(snapshot.phone.unwrap().battery, Some(50));
+    assert!((snapshot.levels.peak_db + 6.0).abs() < 1.0, "{:?}", snapshot.levels);
+    assert!(!snapshot.weak_signal);
 }
 
 #[test]

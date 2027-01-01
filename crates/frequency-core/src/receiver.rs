@@ -13,6 +13,7 @@ use crate::pairing::{PairingUri, TOKEN_LIFETIME, TokenStore, device_id};
 use crate::protocol::{
     ByeReason, Control, MAX_PACKET, Message, Packet, PacketType, Pong, decode_pcm, handshake_packet,
 };
+use crate::stream::{Inbox, Median};
 use crate::{FRAME, SAMPLE_RATE, net, unix_ms};
 use std::collections::HashMap;
 use std::io;
@@ -24,12 +25,15 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-const LOST_AFTER: Duration = Duration::from_secs(3);
+/// A network can stop for some seconds and come back.
+const LOST_AFTER: Duration = Duration::from_secs(5);
 const PENDING_LIFETIME: Duration = Duration::from_secs(5);
 const MAX_PENDING: usize = 32;
 /// Handshakes one address may start per second, and in a burst.
 const HANDSHAKE_RATE: f64 = 10.0;
 const HANDSHAKE_BURST: f64 = 20.0;
+/// Below this many dBm, Wi-Fi starts to repeat and lose packets for lack of signal.
+const WEAK_SIGNAL: i32 = -72;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PairedPhone {
@@ -98,6 +102,8 @@ pub struct Snapshot {
     pub muted: bool,
     pub stats: Option<Stats>,
     pub latency_ms: f32,
+    /// The phone says that it is too far from its router. Phones before 0.5 do not tell.
+    pub weak_signal: bool,
     pub levels: Levels,
 }
 
@@ -157,7 +163,9 @@ struct Active {
     phone: PhoneInfo,
     address: SocketAddr,
     heard: Instant,
-    rtt: Option<u32>,
+    rtt: Median,
+    signal: Option<i32>,
+    inbox: Inbox,
 }
 
 #[derive(Default)]
@@ -198,7 +206,10 @@ impl Receiver {
             _ => StartError::Io(e),
         })?;
         socket.set_read_timeout(Some(Duration::from_millis(100)))?;
-        let _ = socket2::SockRef::from(&socket).set_recv_buffer_size(1 << 20);
+        let options = socket2::SockRef::from(&socket);
+        let _ = options.set_recv_buffer_size(1 << 20);
+        // Voice priority for the answers too, where the system allows it.
+        let _ = options.set_tos_v4(0xb8);
         let (audio, messages) = mpsc::channel();
         let shared = Arc::new(Shared {
             port: socket.local_addr()?.port(),
@@ -381,7 +392,7 @@ impl Receiver {
         let state = self.shared.lock();
         let report = self.shared.report.lock().unwrap_or_else(|e| e.into_inner());
         let connected = state.active.is_some();
-        let rtt = state.active.as_ref().and_then(|a| a.rtt).unwrap_or(0) as f32;
+        let rtt = state.active.as_ref().and_then(|a| a.rtt.get()).unwrap_or(0) as f32;
         Snapshot {
             phase: match () {
                 () if connected => Phase::Connected,
@@ -398,6 +409,7 @@ impl Receiver {
             stats: connected.then_some(report.stats),
             // Frame being filled, trip, buffer, voice changer and the device's own block.
             latency_ms: 10.0 + rtt / 2.0 + report.stats.buffered_ms + report.added_ms + report.device_ms,
+            weak_signal: state.active.as_ref().is_some_and(|a| a.signal.is_some_and(|dbm| dbm < WEAK_SIGNAL)),
             levels: report.levels,
         }
     }
@@ -597,6 +609,13 @@ impl Shared {
                 let samples = Box::new(decode_pcm(pcm));
                 self.tell_audio(AudioMessage::Frame { seq, muted, samples, at });
             }
+            Some(Message::Opus { seq, frames }) => {
+                if let Some(active) = &mut state.active {
+                    active.inbox.receive(seq, frames, |seq, muted, samples| {
+                        self.tell_audio(AudioMessage::Frame { seq, muted, samples, at });
+                    });
+                }
+            }
             Some(Message::Ping(ping)) => {
                 if state.mute_request == Some(ping.muted) {
                     state.mute_request = None;
@@ -608,15 +627,21 @@ impl Shared {
                     self.tell_audio(AudioMessage::Muted(ping.muted));
                 }
                 if let Some(active) = &mut state.active {
-                    active.rtt = ping.rtt.map(|r| r.min(5000));
+                    if let Some(rtt) = ping.rtt {
+                        active.rtt.add(rtt.min(5000));
+                    }
+                    active.signal = ping.signal;
                     let battery = ping.battery.map(|b| b.min(100));
                     if active.phone.battery != battery {
                         active.phone.battery = battery;
                         state.events.push(Event::Changed);
                     }
                 }
-                let level_db = self.report.lock().unwrap_or_else(|e| e.into_inner()).levels.peak_db;
-                let pong = Pong { t: ping.t, mute_request: state.mute_request, level_db };
+                let (level_db, loss) = {
+                    let report = self.report.lock().unwrap_or_else(|e| e.into_inner());
+                    (report.levels.peak_db, Some(report.stats.loss_pct))
+                };
+                let pong = Pong { t: ping.t, mute_request: state.mute_request, level_db, loss };
                 self.send(state, &Message::Pong(pong));
             }
             Some(Message::Bye(_)) => self.drop_active(state),
@@ -647,7 +672,15 @@ impl Shared {
                 self.send(state, &Message::Bye(ByeReason::Replaced));
             }
         }
-        state.active = Some(Active { session: pending.session, phone: info, address, heard: now, rtt: None });
+        state.active = Some(Active {
+            session: pending.session,
+            phone: info,
+            address,
+            heard: now,
+            rtt: Median::default(),
+            signal: None,
+            inbox: Inbox::default(),
+        });
         state.mute_request = state.muted_here.then_some(true);
         self.tell_audio(AudioMessage::Stream(true));
         state.events.push(Event::PhonesChanged(state.phones.clone()));

@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/frequency-core", "crates/frequency-android", "desktop/src-tauri"]
 
 [workspace.package]
-version = "0.4.0"
+version = "0.5.0"
 edition = "2024"
 rust-version = "1.92"
 license = "MIT"
@@ -26,6 +26,7 @@ tract-linalg.opt-level = 3
 rustfft.opt-level = 2
 easyfft.opt-level = 2
 snow.opt-level = 2
+unsafe-libopus.opt-level = 3
 curve25519-dalek.opt-level = 2
 chacha20.opt-level = 2
 poly1305.opt-level = 2

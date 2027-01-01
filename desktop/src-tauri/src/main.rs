@@ -11,6 +11,7 @@ mod sound;
 #[cfg_attr(target_os = "linux", path = "system/linux.rs")]
 mod system;
 mod tray;
+mod window;
 
 use app::{App, AppState, Failure, Pairing};
 use std::sync::Arc;
@@ -117,7 +118,7 @@ fn main() {
     system::prepare();
     let result = tauri::Builder::default()
         // First, so that a second copy ends before it touches anything.
-        .plugin(tauri_plugin_single_instance::init(|handle, _, _| tray::show_window(handle)))
+        .plugin(tauri_plugin_single_instance::init(|handle, _, _| window::show(handle)))
         .plugin(tauri_plugin_autostart::Builder::new().args([HIDDEN]).build())
         .invoke_handler(tauri::generate_handler![
             get_state,
@@ -144,7 +145,7 @@ fn main() {
             tray::create(handle, &app)?;
             app.run();
             if !std::env::args().any(|a| a == HIDDEN) {
-                tray::show_window(handle);
+                window::show(handle);
             } else {
                 tray::show_window_without_tray(handle);
             }

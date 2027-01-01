@@ -36,6 +36,7 @@ export class SettingsView {
     });
     this.autostart = toggle({ label: t('set.autostart'), onchange: save('autostart') });
     this.tray = toggle({ label: t('set.tray'), help: t('set.tray_help'), onchange: save('close_to_tray') });
+    this.floating = toggle({ label: t('set.floating'), help: t('set.floating_help'), onchange: save('floating_window') });
     this.theme = choice({
       label: t('set.theme'), onchange: save('theme'),
       options: ['system', 'light', 'dark'].map((value) => ({ value, label: t(`set.theme.${value}`) })),
@@ -63,7 +64,7 @@ export class SettingsView {
         this.buffer.el),
       section('phones', this.phones,
         h('div', { class: 'actions' }, button({ label: t('phone.pair_other'), iconName: 'qr', onclick: () => app.go('pair') }))),
-      section('app', this.theme.el, this.lang.el, this.autostart.el, this.tray.el),
+      section('app', this.theme.el, this.lang.el, this.autostart.el, this.tray.el, this.floating.el),
       section('about',
         h('div', { class: 'about' }, h('div', {}, h('p', { class: 'row-label' }, 'Frequency'), this.version),
           h('p', {}, t('about.what')), link(t('about.source'), REPO_URL)),
@@ -150,6 +151,8 @@ export class SettingsView {
     this.buffer.set(settings.buffer);
     this.autostart.set(settings.autostart);
     this.tray.set(settings.close_to_tray);
+    show(this.floating.el, state.tiling); // the others float every window
+    this.floating.set(settings.floating_window);
     this.theme.set(settings.theme);
     this.lang.set(settings.lang);
     this.updatePhones(state);

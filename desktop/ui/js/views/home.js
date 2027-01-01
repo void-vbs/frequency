@@ -304,12 +304,15 @@ export class HomeView {
       const { latency_ms: latency, loss_pct: loss } = stats;
       // In stable mode the extra delay is what the user asked for.
       const spare = this.app.state.settings.buffer === 'stable' ? 60 : 0;
-      grade = loss > 5 || latency > 180 + spare ? 'poor' : loss > 1 || latency > 90 + spare ? 'fair' : 'good';
+      // A network that stalls needs about 180 ms, and then it sounds well.
+      grade = loss > 5 || latency > 250 + spare ? 'poor' : loss > 1 || latency > 90 + spare ? 'fair' : 'good';
     }
+    // Going closer to the router only helps when the signal is the problem.
+    const reason = stats?.weak_signal && (grade === 'poor' || grade === 'fair') ? 'weak' : grade;
     this.quality.dataset.grade = grade;
     setIcon(this.qualityIcon, grade === 'poor' ? 'alert' : 'wifi');
-    text(this.qualityTitle, t(`quality.${grade}`));
-    text(this.qualityHelp, t(`quality.${grade}_help`));
+    text(this.qualityTitle, t(`quality.${reason}`));
+    text(this.qualityHelp, t(`quality.${reason}_help`));
     text(this.numbers.latency, stats ? `${number(stats.latency_ms)} ms` : '–');
     text(this.numbers.loss, stats ? `${number(stats.loss_pct, 1)} %` : '–');
     text(this.numbers.jitter, stats ? `${number(stats.jitter_ms, 1)} ms` : '–');

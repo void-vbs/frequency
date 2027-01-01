@@ -189,6 +189,19 @@ pub extern "system" fn Java_io_github_frequencymic_engine_NativeBridge_setBatter
     }
 }
 
+/// `dbm` is the lowest number when unknown.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_frequencymic_engine_NativeBridge_setSignal<'a>(
+    _: EnvUnowned<'a>,
+    _: JClass<'a>,
+    handle: jlong,
+    dbm: jint,
+) {
+    if let Some(sender) = sender(handle) {
+        sender.set_signal(Some(dbm).filter(|dbm| *dbm != jint::MIN));
+    }
+}
+
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_github_frequencymic_engine_NativeBridge_networkChanged<'a>(
     _: EnvUnowned<'a>,
@@ -208,6 +221,16 @@ pub extern "system" fn Java_io_github_frequencymic_engine_NativeBridge_rttMs<'a>
     handle: jlong,
 ) -> jint {
     sender(handle).and_then(|s| s.rtt_ms()).map_or(-1, |rtt| rtt.min(9999) as jint)
+}
+
+/// Percentage of the last seconds of audio that the PC had to make up, or -1.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_frequencymic_engine_NativeBridge_lossPct<'a>(
+    _: EnvUnowned<'a>,
+    _: JClass<'a>,
+    handle: jlong,
+) -> jfloat {
+    sender(handle).and_then(|s| s.loss_pct()).unwrap_or(-1.0)
 }
 
 /// Says goodbye to the PC and frees the sender.

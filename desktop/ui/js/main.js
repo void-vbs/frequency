@@ -1,6 +1,7 @@
 import { api, hasBackend, on } from './api.js';
 import { button, toast } from './controls.js';
 import { h, icon, show } from './dom.js';
+import { moveByDragging } from './drag.js';
 import { currentLang, resolveLang, setLang, setPlatform, t } from './i18n.js';
 import { HomeView } from './views/home.js';
 import { PairingView } from './views/pairing.js';
@@ -157,6 +158,7 @@ async function start() {
     return;
   }
   document.addEventListener('keydown', onKey);
+  moveByDragging(() => app.state?.tiling && app.state.settings.floating_window);
   await Promise.all([
     on('state', (state) => app.receive(state)),
     on('levels', (levels) => app.views.home?.levels(levels)),
