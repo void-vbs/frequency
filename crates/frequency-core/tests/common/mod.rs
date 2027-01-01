@@ -12,6 +12,11 @@ impl Random {
         self.0 ^= self.0 << 17;
         (self.0 >> 11) as f64 / (1_u64 << 53) as f64
     }
+
+    pub fn nth(mut self, n: u32) -> f64 {
+        (0..n).for_each(|_| _ = self.next());
+        self.next()
+    }
 }
 
 /// Signal against everything else, in dB, for a tone near `frequency`. Clock

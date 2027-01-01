@@ -26,6 +26,7 @@ tract-linalg.opt-level = 3
 rustfft.opt-level = 2
 easyfft.opt-level = 2
 snow.opt-level = 2
+unsafe-libopus.opt-level = 3
 curve25519-dalek.opt-level = 2
 chacha20.opt-level = 2
 poly1305.opt-level = 2

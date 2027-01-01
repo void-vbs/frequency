@@ -1,7 +1,6 @@
 //! Noise handshakes and the encrypted session, all on top of `snow`.
 
 use crate::protocol::{self, AEAD_TAG, DATA_HEADER, Hello, MAX_PACKET, Message};
-use crate::{FRAME, protocol::AUDIO_BODY};
 use snow::{Builder, HandshakeState, StatelessTransportState};
 use zeroize::Zeroizing;
 
@@ -139,7 +138,7 @@ impl Responder {
 }
 
 fn write_hello(state: &mut HandshakeState, name: &str, session: u32) -> Result<Vec<u8>, CryptoError> {
-    let hello = Hello { name: protocol::clean_name(name), session };
+    let hello = Hello { name: protocol::clean_name(name), session, opus: true };
     let payload = serde_json::to_vec(&hello).map_err(|_| CryptoError::Malformed)?;
     let mut message = vec![0; MAX_PACKET];
     let len = state.write_message(&payload, &mut message)?;
@@ -183,18 +182,6 @@ impl Session {
 
     pub fn seal_message(&mut self, message: &Message, out: &mut [u8; MAX_PACKET]) -> Option<usize> {
         self.seal(&message.encode(), out)
-    }
-
-    pub fn seal_audio(
-        &mut self,
-        seq: u32,
-        muted: bool,
-        samples: &[i16; FRAME],
-        out: &mut [u8; MAX_PACKET],
-    ) -> Option<usize> {
-        let mut body = [0; AUDIO_BODY];
-        protocol::encode_audio(&mut body, seq, muted, samples);
-        self.seal(&body, out)
     }
 
     /// Decrypts into `out`. `None` for forged, damaged or repeated packets.
@@ -271,7 +258,7 @@ mod tests {
         assert!(init.read(&answer[..answer.len() - 1]).is_none());
         assert!(init.read(b"garbage").is_none());
         let hello = init.read(&answer)?;
-        assert_eq!(hello, Hello { name: "PC".into(), session: 77 });
+        assert_eq!(hello, Hello { name: "PC".into(), session: 77, opus: true });
         Some((init.finish(hello.session).unwrap(), pc_session))
     }
 

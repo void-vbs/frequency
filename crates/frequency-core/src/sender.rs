@@ -4,16 +4,20 @@ use crate::audio::to_db;
 use crate::crypto::{Identity, Initiator, PublicKey, Session};
 use crate::pairing::{PairingUri, device_id};
 use crate::protocol::{ByeReason, MAX_PACKET, Message, Packet, PacketType, Ping, handshake_packet};
+use crate::stream::{Outbox, Pace};
 use crate::{DEFAULT_PORT, FRAME, net};
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
-use std::sync::atomic::{AtomicBool, AtomicI16, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI16, AtomicI32, AtomicU32, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-const LOST_AFTER: Duration = Duration::from_secs(3);
-const PING_EVERY: Duration = Duration::from_millis(500);
+/// A network can stop for some seconds and come back. Waiting for it is faster
+/// than starting over.
+const LOST_AFTER: Duration = Duration::from_secs(5);
+/// Often enough to notice a choking network before much audio piles up.
+const PING_EVERY: Duration = Duration::from_millis(200);
 /// Total time a pairing may take before giving up.
 const PAIR_TIMEOUT: Duration = Duration::from_secs(8);
 /// The same first message is repeated at these times...
@@ -23,9 +27,12 @@ const ATTEMPT: Duration = Duration::from_millis(2000);
 const MAX_WAIT: Duration = Duration::from_secs(5);
 /// Frames sent after muting, the first one fading out.
 const MUTE_FRAMES: u8 = 3;
-/// Every frame is sent again this many frames later, in case the first was lost.
-/// Wi-Fi loses packets in bursts, so not right away; the PC's buffer covers it.
-const REPEAT_AFTER: usize = 2;
+/// Room for packets that wait for the radio, about a quarter of a second of them
+/// (Linux doubles it and counts its own overhead). What does not fit is left
+/// out instead of arriving late.
+const SEND_BUFFER_OPUS: usize = 16 * 1024;
+const SEND_BUFFER_PCM: usize = 32 * 1024;
+const UNKNOWN: i32 = i32::MIN;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KnownPc {
@@ -88,8 +95,10 @@ struct Shared {
     muted: AtomicBool,
     /// Percent, or -1 when unknown.
     battery: AtomicI16,
-    /// Milliseconds, or `u32::MAX` when unknown.
-    rtt: AtomicU32,
+    /// In dBm, or `UNKNOWN`.
+    signal: AtomicI32,
+    /// What the PC had to make up, as the bits of an `f32`.
+    loss: AtomicU32,
     network_changed: AtomicBool,
     ping_now: AtomicBool,
     stop: AtomicBool,
@@ -97,50 +106,66 @@ struct Shared {
 
 /// An established connection.
 struct Link {
-    session: Session,
-    socket: Arc<UdpSocket>,
-    address: SocketAddr,
+    wire: Wire,
     seq: u32,
     /// Frames still to send after a mute.
     fading: u8,
-    /// The last frames sent, to repeat them.
-    sent: [Option<Sent>; REPEAT_AFTER],
+    outbox: Outbox,
+    pace: Pace,
+    start: Instant,
 }
 
-#[derive(Clone, Copy)]
-struct Sent {
-    seq: u32,
-    muted: bool,
-    samples: [i16; FRAME],
+struct Wire {
+    session: Session,
+    socket: Arc<UdpSocket>,
+    address: SocketAddr,
 }
 
 impl Link {
-    fn send(&mut self, message: &Message) {
-        let mut packet = [0; MAX_PACKET];
-        if let Some(len) = self.session.seal_message(message, &mut packet) {
-            let _ = self.socket.send_to(&packet[..len], self.address);
-        }
+    fn now(&self) -> u64 {
+        self.start.elapsed().as_millis() as u64
     }
 
-    fn send_audio(&mut self, frame: &Sent) {
-        let mut packet = [0; MAX_PACKET];
-        if let Some(len) = self.session.seal_audio(frame.seq, frame.muted, &frame.samples, &mut packet) {
-            let _ = self.socket.send_to(&packet[..len], self.address);
-        }
-    }
-
-    /// Sends a frame, or nothing new, and repeats the one that is due.
-    fn stream(&mut self, frame: Option<Sent>) {
-        if let Some(frame) = &frame {
-            self.send_audio(frame);
-        }
-        if let Some(due) = self.sent[0] {
-            self.send_audio(&due);
-        }
-        self.sent.rotate_left(1);
-        self.sent[REPEAT_AFTER - 1] = frame;
+    /// Sends a frame, or nothing new, with whatever has to be repeated.
+    fn stream(&mut self, seq: u32, frame: Option<(bool, &[i16; FRAME])>) {
+        let rhythm = self.pace.rhythm(self.now());
+        self.outbox.push(seq, frame, rhythm, |body| self.wire.send(body));
     }
 }
+
+impl Wire {
+    /// False when the system has no room for the packet.
+    fn send(&mut self, plaintext: &[u8]) -> bool {
+        let mut packet = [0; MAX_PACKET];
+        let Some(len) = self.session.seal(plaintext, &mut packet) else { return true };
+        let sent = send_now(&self.socket, &packet[..len], self.address);
+        !sent.is_err_and(|e| {
+            // Some systems say "no buffer space" instead of "would block".
+            e.kind() == io::ErrorKind::WouldBlock || cfg!(unix) && e.raw_os_error() == Some(NO_BUFFERS)
+        })
+    }
+
+    fn send_message(&mut self, message: &Message) {
+        self.send(&message.encode());
+    }
+}
+
+/// Never waits: the microphone's thread cannot, and audio that waits is late.
+#[cfg(unix)]
+fn send_now(socket: &UdpSocket, packet: &[u8], to: SocketAddr) -> io::Result<usize> {
+    socket2::SockRef::from(socket).send_to_with_flags(packet, &to.into(), libc::MSG_DONTWAIT)
+}
+
+/// Windows only runs the tests, and its `send_to` hardly ever waits.
+#[cfg(not(unix))]
+fn send_now(socket: &UdpSocket, packet: &[u8], to: SocketAddr) -> io::Result<usize> {
+    socket.send_to(packet, to)
+}
+
+#[cfg(unix)]
+const NO_BUFFERS: i32 = libc::ENOBUFS;
+#[cfg(not(unix))]
+const NO_BUFFERS: i32 = 0;
 
 impl Sender {
     pub fn start(config: SenderConfig) -> io::Result<Self> {
@@ -150,7 +175,8 @@ impl Sender {
             wake: Condvar::new(),
             muted: AtomicBool::new(config.muted),
             battery: AtomicI16::new(-1),
-            rtt: AtomicU32::new(u32::MAX),
+            signal: AtomicI32::new(UNKNOWN),
+            loss: AtomicU32::new(f32::NAN.to_bits()),
             network_changed: AtomicBool::new(false),
             ping_now: AtomicBool::new(false),
             stop: AtomicBool::new(false),
@@ -162,7 +188,7 @@ impl Sender {
     }
 
     /// Sends 10 ms of microphone audio from the capture thread, with no queue in
-    /// between and no allocation. Returns its peak in dBFS, for the meter.
+    /// between and without ever waiting for the network. Returns its peak in dBFS, for the meter.
     pub fn push_frame(&self, samples: &[i16; FRAME]) -> f32 {
         let muted = self.shared.muted.load(Ordering::Relaxed);
         let peak = samples.iter().map(|s| s.unsigned_abs()).max().unwrap_or(0);
@@ -170,22 +196,22 @@ impl Sender {
             let seq = link.seq;
             // The count follows the microphone's clock even while muted.
             link.seq = seq.wrapping_add(1);
+            let mut faded = [0; FRAME];
             let frame = if !muted {
                 link.fading = MUTE_FRAMES;
-                Some(Sent { seq, muted: false, samples: *samples })
+                Some((false, samples))
             } else if link.fading > 0 {
-                let mut faded = [0; FRAME];
                 if link.fading == MUTE_FRAMES {
                     for (i, (out, sample)) in faded.iter_mut().zip(samples).enumerate() {
                         *out = (i32::from(*sample) * (FRAME - i) as i32 / FRAME as i32) as i16;
                     }
                 }
                 link.fading -= 1;
-                Some(Sent { seq, muted: true, samples: faded })
+                Some((true, &faded))
             } else {
                 None
             };
-            link.stream(frame);
+            link.stream(seq, frame);
         }
         if muted { -100.0 } else { to_db(f32::from(peak) / 32768.0) }
     }
@@ -202,8 +228,21 @@ impl Sender {
         self.shared.battery.store(percent.map_or(-1, i16::from), Ordering::Relaxed);
     }
 
+    /// Strength of the phone's Wi-Fi in dBm, so that the PC can tell a weak
+    /// signal from a network that stalls.
+    pub fn set_signal(&self, dbm: Option<i32>) {
+        self.shared.signal.store(dbm.unwrap_or(UNKNOWN), Ordering::Relaxed);
+    }
+
+    /// Usual round trip, or how long the PC has been silent if that is worse.
     pub fn rtt_ms(&self) -> Option<u32> {
-        Some(self.shared.rtt.load(Ordering::Relaxed)).filter(|r| *r != u32::MAX)
+        self.shared.link().as_ref().and_then(|link| link.pace.round_trip(link.now()))
+    }
+
+    /// Percentage of the last seconds of audio that the PC had to make up.
+    /// PCs before 0.5 do not tell.
+    pub fn loss_pct(&self) -> Option<f32> {
+        Some(f32::from_bits(self.shared.loss.load(Ordering::Relaxed))).filter(|loss| loss.is_finite())
     }
 
     /// The phone joined another network: look for the PC again right away.
@@ -227,7 +266,7 @@ impl Sender {
         self.shared.stop.store(true, Ordering::Relaxed);
         if let Some(mut link) = self.shared.link().take() {
             for _ in 0..3 {
-                link.send(&Message::Bye(ByeReason::User));
+                link.wire.send_message(&Message::Bye(ByeReason::User));
             }
         }
     }
@@ -300,7 +339,7 @@ impl Shared {
                 wait = Duration::ZERO;
                 let end = self.keep_alive(&mut known);
                 *self.link() = None;
-                self.rtt.store(u32::MAX, Ordering::Relaxed);
+                self.loss.store(f32::NAN.to_bits(), Ordering::Relaxed);
                 if let Some(end) = end {
                     return self.event(SenderEvent::Ended(end));
                 }
@@ -383,16 +422,19 @@ impl Shared {
                 continue;
             };
             let session = handshake.finish(hello.session).map_err(io::Error::other)?;
+            let outbox = Outbox::new(hello.opus);
+            let room = if outbox.is_opus() { SEND_BUFFER_OPUS } else { SEND_BUFFER_PCM };
+            let _ = socket2::SockRef::from(&socket).set_send_buffer_size(room);
             let mut link = Link {
-                session,
-                socket: Arc::new(socket),
-                address: from,
+                wire: Wire { session, socket: Arc::new(socket), address: from },
                 seq: 0,
                 fading: 0,
-                sent: [None; REPEAT_AFTER],
+                outbox,
+                pace: Pace::default(),
+                start: Instant::now(),
             };
             // The first packet proves to the PC who we are.
-            link.send(&Message::Ping(self.ping(0)));
+            link.wire.send_message(&Message::Ping(self.ping(0, None)));
             *self.link() = Some(link);
             self.event(SenderEvent::Connected { id: device_id(&key), key, name: hello.name, address: from });
             return Ok(Attempt::Connected(KnownPc { key, address: Some(from) }));
@@ -400,19 +442,19 @@ impl Shared {
         Ok(if refused { Attempt::Refused } else { Attempt::NoAnswer })
     }
 
-    fn ping(&self, t: u64) -> Ping {
+    fn ping(&self, t: u64, rtt: Option<u32>) -> Ping {
         Ping {
             t,
             muted: self.muted.load(Ordering::Relaxed),
             battery: u8::try_from(self.battery.load(Ordering::Relaxed)).ok(),
-            rtt: Some(self.rtt.load(Ordering::Relaxed)).filter(|r| *r != u32::MAX),
+            rtt,
+            signal: Some(self.signal.load(Ordering::Relaxed)).filter(|s| *s != UNKNOWN),
         }
     }
 
     /// Runs until the connection is lost (`None`) or ended on purpose.
     fn keep_alive(&self, known: &mut KnownPc) -> Option<End> {
-        let socket = self.link().as_ref()?.socket.clone();
-        let start = Instant::now();
+        let socket = self.link().as_ref()?.wire.socket.clone();
         let mut heard = Instant::now();
         let mut answered = false;
         // When the last mute asked for by the PC was confirmed.
@@ -427,9 +469,11 @@ impl Shared {
             }
             if now >= next_ping || self.ping_now.swap(false, Ordering::Relaxed) {
                 // Until the PC confirms, repeat fast in case the first was lost.
-                next_ping = now + if answered { PING_EVERY } else { PING_EVERY / 5 };
-                let t = start.elapsed().as_millis() as u64;
-                self.link().as_mut()?.send(&Message::Ping(self.ping(t)));
+                next_ping = now + if answered { PING_EVERY } else { PING_EVERY / 2 };
+                let mut link = self.link();
+                let link = link.as_mut()?;
+                let t = link.now();
+                link.wire.send_message(&Message::Ping(self.ping(t, link.pace.round_trip(t))));
             }
             let Ok((len, from)) = socket.recv_from(&mut buffer) else { continue };
             let Some(Packet::Data { session, nonce, ciphertext }) = Packet::parse(&buffer[..len]) else {
@@ -438,13 +482,19 @@ impl Shared {
             let message = {
                 let mut link = self.link();
                 let link = link.as_mut()?;
-                if link.session.local_id != session {
+                if link.wire.session.local_id != session {
                     continue;
                 }
-                let Some(plain) = link.session.open(nonce, ciphertext, &mut plain) else { continue };
-                link.address = from;
+                let Some(plain) = link.wire.session.open(nonce, ciphertext, &mut plain) else { continue };
+                link.wire.address = from;
                 known.address = Some(from);
-                Message::parse(plain)
+                let message = Message::parse(plain);
+                if let Some(Message::Pong(pong)) = &message {
+                    let now = link.now();
+                    link.pace.answer(pong.t, now);
+                    self.loss.store(pong.loss.unwrap_or(f32::NAN).to_bits(), Ordering::Relaxed);
+                }
+                message
             };
             heard = Instant::now();
             answered = true;
@@ -456,23 +506,20 @@ impl Shared {
             };
             if let Some(muted) = request {
                 // Confirmed before it is applied, so that a change made here right after comes later.
-                let t = start.elapsed().as_millis() as u64;
-                self.link().as_mut()?.send(&Message::Ping(Ping { muted, ..self.ping(t) }));
+                let mut link = self.link();
+                let link = link.as_mut()?;
+                let t = link.now();
+                let ping = Ping { muted, ..self.ping(t, link.pace.round_trip(t)) };
+                link.wire.send_message(&Message::Ping(ping));
                 confirmed = Some(t);
                 self.set_muted(muted);
             }
-            match message {
-                Some(Message::Pong(pong)) => {
-                    let sent = Duration::from_millis(pong.t);
-                    let rtt = start.elapsed().saturating_sub(sent).as_millis().min(9999) as u32;
-                    self.rtt.store(rtt, Ordering::Relaxed);
-                }
-                Some(Message::Bye(reason)) => match reason {
+            if let Some(Message::Bye(reason)) = message {
+                match reason {
                     ByeReason::User | ByeReason::Replaced => return Some(End::ByPc),
                     ByeReason::Forgotten => return Some(End::Forgotten),
                     ByeReason::Shutdown => return None,
-                },
-                _ => {}
+                }
             }
         }
         None

@@ -3,12 +3,14 @@
 //! The wire format and the reasons behind it are in `docs/ARCHITECTURE.md`.
 
 pub mod audio;
+pub mod codec;
 pub mod crypto;
 pub mod net;
 pub mod pairing;
 pub mod protocol;
 pub mod receiver;
 pub mod sender;
+pub mod stream;
 
 /// Sample rate of the stream.
 pub const SAMPLE_RATE: u32 = 48_000;
