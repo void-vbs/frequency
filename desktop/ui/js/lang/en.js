@@ -213,6 +213,8 @@ export default {
   'set.autostart': 'Open when Windows starts',
   'set.tray': 'Keep running when the window is closed',
   'set.tray_help': 'Frequency stays next to the Windows clock.',
+  'set.floating': 'Floating window',
+  'set.floating_help': 'If you turn it off, your desktop arranges it with your other windows. When you change this, it goes away for a moment and comes back.',
   'set.theme': 'Theme',
   'set.theme.system': 'System',
   'set.theme.light': 'Light',

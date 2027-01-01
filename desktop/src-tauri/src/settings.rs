@@ -62,6 +62,8 @@ pub struct Settings {
     pub output_device: Option<String>,
     pub autostart: bool,
     pub close_to_tray: bool,
+    /// Only matters on desktops that place windows side by side.
+    pub floating_window: bool,
     pub theme: Theme,
     pub lang: Lang,
 }
@@ -80,6 +82,7 @@ impl Default for Settings {
             output_device: None,
             autostart: false,
             close_to_tray: true,
+            floating_window: true,
             theme: Theme::System,
             lang: Lang::Auto,
         }

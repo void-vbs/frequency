@@ -36,6 +36,8 @@ pub struct AppState {
     platform: &'static str,
     /// A firewall that may be keeping phones out.
     firewall: Option<&'static str>,
+    /// This desktop places windows side by side, unless they float.
+    tiling: bool,
     pc_name: String,
     phone: Option<Phone>,
     pub muted: bool,
@@ -92,6 +94,7 @@ pub struct App {
     installing_cable: AtomicBool,
     renaming_cable: AtomicBool,
     quitting: AtomicBool,
+    tiling: bool,
     #[cfg(target_os = "linux")]
     firewall: Option<system::Firewall>,
 }
@@ -133,6 +136,7 @@ impl App {
             installing_cable: AtomicBool::new(false),
             renaming_cable: AtomicBool::new(false),
             quitting: AtomicBool::new(false),
+            tiling: system::tiles_windows(),
             #[cfg(target_os = "linux")]
             firewall: system::Firewall::active(),
             handle,
@@ -351,6 +355,7 @@ impl App {
             version: env!("CARGO_PKG_VERSION"),
             platform: std::env::consts::OS,
             firewall: self.closed_firewall(),
+            tiling: self.tiling,
             pc_name: self.pc_name.clone(),
             muted: snapshot.as_ref().is_some_and(|s| s.muted),
             recording: inner.recording,
@@ -405,6 +410,11 @@ impl App {
         self.lock().settings.close_to_tray
     }
 
+    /// Whether the window should float. `None` on desktops where they all do.
+    pub fn floating_window(&self) -> Option<bool> {
+        self.tiling.then(|| self.lock().settings.floating_window)
+    }
+
     // --- What the interface can ask for ---
 
     fn receiver(&self, failure: Failure) -> Result<&Receiver, Failure> {
@@ -428,12 +438,16 @@ impl App {
         if let Some(receiver) = self.receiver.get() {
             apply(receiver, &new);
         }
+        let moved = new.floating_window != old.floating_window && self.tiling;
         {
             let mut inner = self.lock();
             if new.output_device != old.output_device {
                 inner.device_failed = false;
             }
             inner.settings = new;
+        }
+        if moved {
+            crate::window::show_again(&self.handle);
         }
         self.publish();
         Ok(())

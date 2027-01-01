@@ -113,6 +113,37 @@ pub fn open(target: &str) -> bool {
     true
 }
 
+// --- The window ---
+
+/// This desktop places windows side by side, and would do so with ours.
+pub fn tiles_windows() -> bool {
+    let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
+    is_tiling(&desktop, |variable| std::env::var_os(variable).is_some_and(|value| !value.is_empty()))
+}
+
+fn is_tiling(desktop: &str, is_set: impl Fn(&str) -> bool) -> bool {
+    const DESKTOPS: [&str; 13] = [
+        "awesome",
+        "bspwm",
+        "dwl",
+        "dwm",
+        "herbstluftwm",
+        "hyprland",
+        "i3",
+        "leftwm",
+        "niri",
+        "qtile",
+        "river",
+        "sway",
+        "xmonad",
+    ];
+    // Started by hand, they may not say their name.
+    const VARIABLES: [&str; 5] =
+        ["HYPRLAND_INSTANCE_SIGNATURE", "SWAYSOCK", "I3SOCK", "NIRI_SOCKET", "BSPWM_SOCKET"];
+    desktop.split(':').any(|name| DESKTOPS.contains(&name.to_ascii_lowercase().as_str()))
+        || VARIABLES.into_iter().any(is_set)
+}
+
 // --- The tray ---
 
 /// Without this library the tray cannot even be tried: it would end the program.
@@ -226,6 +257,17 @@ mod tests {
     fn the_port_of_the_rules_is_ours() {
         let port = frequency_core::DEFAULT_PORT.to_string();
         assert!(OPEN_UFW.contains(&port) && OPEN_FIREWALLD.contains(&port));
+    }
+
+    #[test]
+    fn tiling_desktops_are_recognised() {
+        for desktop in ["Hyprland", "sway", "sway:wlroots", "i3", "niri", "river", "bspwm"] {
+            assert!(is_tiling(desktop, |_| false), "{desktop}");
+        }
+        for desktop in ["", "GNOME", "ubuntu:GNOME", "KDE", "XFCE", "X-Cinnamon", "labwc:wlroots"] {
+            assert!(!is_tiling(desktop, |_| false), "{desktop}");
+        }
+        assert!(is_tiling("", |variable| variable == "I3SOCK"));
     }
 
     #[test]

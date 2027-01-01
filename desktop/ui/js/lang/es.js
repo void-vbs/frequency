@@ -213,6 +213,8 @@ export default {
   'set.autostart': 'Abrir al iniciar Windows',
   'set.tray': 'Seguir funcionando al cerrar la ventana',
   'set.tray_help': 'Frequency queda junto al reloj de Windows.',
+  'set.floating': 'Ventana flotante',
+  'set.floating_help': 'Si lo apagas, tu escritorio la acomoda junto a las demás ventanas. Al cambiarlo, desaparece un momento y vuelve.',
   'set.theme': 'Tema',
   'set.theme.system': 'Sistema',
   'set.theme.light': 'Claro',
