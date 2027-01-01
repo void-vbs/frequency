@@ -6,7 +6,7 @@
 
 [English below](#english)
 
-> **Prototipo.** La versión para Windows se probó con un teléfono y una tableta reales, en una sola PC. La de Linux es nueva (0.4.0) y funciona con la misma app para Android. Si algo falla, cuéntalo en [Issues](../../issues).
+> **Prototipo.** La versión para Windows se probó con un teléfono y una tableta reales, en una sola PC. La de Linux es nueva y se probó con un teléfono real en CachyOS. Las dos usan la misma app para Android. Si algo falla, cuéntalo en [Issues](../../issues).
 
 ## Instalación rápida
 
@@ -42,7 +42,7 @@ El instalador le pone ese nombre. Si todavía aparece como **CABLE Output**, es 
 
 ## En Linux
 
-Descarga un archivo de la [versión para Linux](../../releases/tag/v0.4.0). Son para procesadores x86 de 64 bits:
+Descarga un archivo de [Releases](../../releases/latest). Son para procesadores x86 de 64 bits:
 
 | Archivo | Para quién |
 |---|---|
@@ -55,7 +55,7 @@ El AppImage necesita permiso para ejecutarse: clic derecho, **Propiedades**, **P
 - **No hay que instalar ningún micrófono virtual.** Frequency crea uno llamado **Frequency** mientras está abierto, con PipeWire o PulseAudio, sin permisos de administrador. Solo lleva tu voz: la música y los demás sonidos de la PC no entran en él. La excepción es el canal de graves de un sonido envolvente 5.1, y solo si la PC no tiene otra salida de sonido.
 - **Cortafuegos:** si usas `ufw` o `firewalld`, la pantalla del código te ofrece permitir la conexión. Solo abre el puerto 47800 UDP, y solo para redes privadas. Para quitar después las reglas de `ufw`, búscalas por el comentario `Frequency` en `sudo ufw status numbered`. En `firewalld`, míralas con `sudo firewall-cmd --list-rich-rules`.
 - **Bandeja del sistema:** al cerrar la ventana, Frequency sigue en la bandeja. Si tu escritorio no tiene bandeja, como GNOME sin extensiones, cerrar la ventana cierra el programa. Minimízala para seguir hablando.
-- **Hyprland, Sway, i3 y parecidos:** la ventana flota. Para que se acomode junto a las demás, apaga **Ventana flotante** en Ajustes.
+- **Hyprland, Sway, i3 y parecidos:** la ventana flota y la mueves arrastrando cualquier parte vacía. Para que se acomode junto a las demás, apaga **Ventana flotante** en Ajustes.
 - **La clave de esta PC** se guarda en `~/.local/share/io.github.frequencymic`, en un archivo que solo tu usuario puede leer. No va cifrada, así que no compartas esa carpeta.
 
 ## Si algo no funciona
@@ -100,7 +100,7 @@ cargo test --workspace
 
 ## Créditos y licencia
 
-Frequency usa la [licencia MIT](LICENSE).
+Frequency usa la [licencia MIT](LICENSE). Hecho con [Claude](https://claude.com).
 
 El instalador para Windows incluye **[VB-CABLE](https://www.vb-cable.com)**, de VB-Audio Software. VB-CABLE es *donationware* y todas las contribuciones son bienvenidas. No forma parte del código de Frequency ni de su licencia, y su nombre sigue visible en el micrófono. Para usarlo en empresas o instituciones, consulta [sus condiciones](https://vb-audio.com/Services/licensing.htm).
 
@@ -123,7 +123,7 @@ You need 64-bit Windows 10 or 11, or [Linux](#on-linux), a phone with Android 8 
 
 ### On Linux
 
-Download a file from the [Linux version](../../releases/tag/v0.4.0), for 64-bit x86 processors: the **AppImage** works on any distribution with glibc 2.35 or later (2022 onwards) and brings everything it needs; the **.deb** is for Ubuntu 22.04, Debian 12, Linux Mint 21 and later; the **.tar.gz** has only the program and needs WebKitGTK 4.1, libayatana-appindicator and libpulse. The AppImage needs permission to run: right click, **Properties**, **Executable as program**. On the phone, the steps are the same.
+Download a file from [Releases](../../releases/latest), for 64-bit x86 processors: the **AppImage** works on any distribution with glibc 2.35 or later (2022 onwards) and brings everything it needs; the **.deb** is for Ubuntu 22.04, Debian 12, Linux Mint 21 and later; the **.tar.gz** has only the program and needs WebKitGTK 4.1, libayatana-appindicator and libpulse. The AppImage needs permission to run: right click, **Properties**, **Executable as program**. On the phone, the steps are the same.
 
 - **There is no virtual cable to install.** Frequency makes a microphone called **Frequency** while it is open, with PipeWire or PulseAudio and no administrator rights. It carries only your voice: music and other sounds of the PC stay out of it. The exception is the bass channel of 5.1 surround sound, and only if the PC has no other sound output.
 - **Firewall:** with `ufw` or `firewalld`, the code's screen offers to let the phone in. It opens only UDP port 47800, and only to private networks.
