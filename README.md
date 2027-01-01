@@ -128,13 +128,13 @@ Download a file from the [Linux version](../../releases/tag/v0.4.0), for 64-bit 
 - **There is no virtual cable to install.** Frequency makes a microphone called **Frequency** while it is open, with PipeWire or PulseAudio and no administrator rights. It carries only your voice: music and other sounds of the PC stay out of it. The exception is the bass channel of 5.1 surround sound, and only if the PC has no other sound output.
 - **Firewall:** with `ufw` or `firewalld`, the code's screen offers to let the phone in. It opens only UDP port 47800, and only to private networks.
 - **Tray:** closing the window leaves Frequency in the system tray. On a desktop without one, such as GNOME without extensions, closing the window quits; minimise it to keep talking.
-- **Hyprland, Sway, i3 and the like:** the window floats. To have it arranged with the others, turn off **Floating window** in Settings.
+- **Hyprland, Sway, i3 and the like:** the window floats, and you move it by dragging any empty part. To have it arranged with the others, turn off **Floating window** in Settings.
 - **This PC's key** is in `~/.local/share/io.github.frequencymic`, in a file that only your user can read. It is not encrypted, so do not share that folder.
 
 Audio is 48 kHz [Opus](https://opus-codec.org/) at 128 kbit/s, encrypted with the [Noise](https://noiseprotocol.org/) protocol. It never leaves your local network.
 
 It also removes background noise, typing included, evens your volume and has a voice changer with twelve effects.
 
-I made Frequency with a lot of help from Claude, Anthropic's AI. I decide what it does and I test it. Reviews of the code are welcome.
+Built with [Claude](https://claude.com).
 
 Frequency is under the [MIT license](LICENSE). The Windows installer includes **[VB-CABLE](https://www.vb-cable.com)** by VB-Audio Software. VB-CABLE is donationware, all participations are welcome, and it has [its own terms](https://vb-audio.com/Services/licensing.htm).

@@ -216,7 +216,7 @@ export default {
   'set.tray': 'Keep running when the window is closed',
   'set.tray_help': 'Frequency stays next to the Windows clock.',
   'set.floating': 'Floating window',
-  'set.floating_help': 'If you turn it off, your desktop arranges it with your other windows. When you change this, it goes away for a moment and comes back.',
+  'set.floating_help': 'Drag any empty part to move it. If you turn it off, your desktop arranges it with your other windows. When you change this, it goes away for a moment and comes back.',
   'set.theme': 'Theme',
   'set.theme.system': 'System',
   'set.theme.light': 'Light',

@@ -25,4 +25,5 @@ export const api = {
   readRecording: () => invoke('read_recording'),
   openRecordings: () => invoke('open_recordings'),
   openUrl: (url) => invoke('open_url', { url }),
+  moveWindow: () => invoke('plugin:window|start_dragging'),
 };
