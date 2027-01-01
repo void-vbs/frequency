@@ -26,6 +26,8 @@ const SKIP_ABOVE: f64 = 60.0 * MS;
 /// Frames before the delay is set for good, and the error worth a jump then.
 const SETTLE: u32 = 40;
 const SETTLE_ERROR: f64 = 4.0 * MS;
+/// Smaller differences are left to the speed correction.
+const WORTH_A_JUMP: f64 = 4.0 * MS;
 const NONE: u64 = u64::MAX;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -67,6 +69,16 @@ pub struct Stats {
     pub target_ms: f32,
 }
 
+/// Everything that went wrong since the start, for tests.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Damage {
+    pub gaps: u32,
+    /// Frames made up to fill them.
+    pub made_up: u32,
+    /// Audio that was received and never played, to take delay back.
+    pub skipped_ms: f64,
+}
+
 struct Slot {
     frame: u64,
     samples: [f32; FRAME],
@@ -101,6 +113,7 @@ pub struct Playout {
 
     clock: Clock,
     outcomes: Outcomes,
+    damage: Damage,
 }
 
 impl Default for Playout {
@@ -130,6 +143,7 @@ impl Playout {
             settling: 0,
             clock: Clock::new(mode),
             outcomes: Outcomes::default(),
+            damage: Damage::default(),
         }
     }
 
@@ -154,7 +168,9 @@ impl Playout {
         self.paused_after = None;
         self.started = false;
         self.pending = None;
-        self.clock = Clock::new(self.clock.mode);
+        // A phone that comes back is most likely on the same network.
+        let (stalls, cover) = (self.clock.stalls, self.clock.cover);
+        self.clock = Clock { stalls, cover, ..Clock::new(self.clock.mode) };
         self.outcomes = Outcomes::default();
     }
 
@@ -166,6 +182,10 @@ impl Playout {
             correction_ppm: ((self.clock.ratio - 1.0) * 1e6) as f32,
             target_ms: (self.clock.target() / MS) as f32,
         }
+    }
+
+    pub fn damage(&self) -> Damage {
+        self.damage
     }
 
     /// Adds a received frame. `lead` is how many rendered samples the device
@@ -274,10 +294,20 @@ impl Playout {
             }
         } else if margin > target + SKIP_ABOVE {
             self.jump(wanted, now);
+        } else if let Some(gap) = self.gap {
+            // A stall just ended, and everything that waited is here. If more
+            // delay is wanted to hide the next one, now it costs nothing: play
+            // what the gap left out instead of skipping it.
+            let short = target - self.clock.best_margin();
+            let wanted = (now - short).max((gap * FRAME as u64) as f64);
+            if short > WORTH_A_JUMP && wanted < now {
+                self.jump(wanted, now);
+            }
         }
     }
 
     fn jump(&mut self, to: f64, now: f64) {
+        self.damage.skipped_ms += (to - now).max(0.0) / MS;
         self.keep_tail();
         self.seek(to);
         self.clock.shift(to.round() - now);
@@ -357,6 +387,8 @@ impl Playout {
         }
         if count && exists {
             self.outcomes.add(lost);
+            self.damage.gaps += u32::from(lost && self.gap == Some(frame));
+            self.damage.made_up += u32::from(lost);
         }
         for (i, value) in samples.into_iter().enumerate() {
             let at = (self.prepared as usize + i) % PLAY;
@@ -404,6 +436,12 @@ const MAX_DRIFT: f64 = 6e-4;
 /// Errors under 0.3 ms are measurement noise.
 const DEAD_BAND: f64 = 0.3 * MS;
 const LATENESS_BINS: usize = 400;
+/// Frames in each step of the memory for stalls, a second, and its length.
+const STALL_STEP: u32 = 100;
+const STALL_MEMORY: usize = 30;
+/// How fast the delay kept for stalls goes away afterwards: 2 ms per second,
+/// which the speed correction can follow.
+const STALL_RELEASE: f64 = 2.0 * MS / STALL_STEP as f64;
 
 /// Follows the phone's clock and the network's jitter.
 struct Clock {
@@ -415,6 +453,13 @@ struct Clock {
     in_block: u32,
     /// How often frames arrive N ms later than the best ones, fading with time.
     lateness: [f32; LATENESS_BINS],
+    /// Worst lateness of each of the last seconds; the last one is filling. A
+    /// phone whose radio leaves once a second is late in one frame of a hundred,
+    /// too few for `lateness` to see them all.
+    stalls: [f64; STALL_MEMORY],
+    in_step: u32,
+    /// Lateness that the delay covers because of them.
+    cover: f64,
     /// Highest number of samples waiting in the device's queue.
     lead_peak: f64,
     average: f64,
@@ -435,6 +480,9 @@ impl Clock {
             blocks: [f64::MIN; BLOCKS],
             in_block: 0,
             lateness,
+            stalls: [0.0; STALL_MEMORY],
+            in_step: 0,
+            cover: 0.0,
             lead_peak: 0.0,
             average: 0.0,
             last_margin: None,
@@ -468,6 +516,7 @@ impl Clock {
                 *bin *= 0.9995;
             }
             self.lateness[(late / MS) as usize] += 1.0;
+            self.remember_stall(late);
         }
 
         match self.last_margin.replace(margin) {
@@ -477,6 +526,25 @@ impl Clock {
             }
             None => self.average = margin,
         }
+    }
+
+    fn remember_stall(&mut self, late: f64) {
+        if self.in_step == STALL_STEP {
+            self.stalls.rotate_left(1);
+            self.stalls[STALL_MEMORY - 1] = 0.0;
+            self.in_step = 0;
+        }
+        self.in_step += 1;
+        let newest = &mut self.stalls[STALL_MEMORY - 1];
+        *newest = newest.max(late);
+        // The second worst: what happened once may not come back.
+        let (mut worst, mut second) = (0.0_f64, 0.0_f64);
+        for stall in self.stalls {
+            second = second.max(stall.min(worst));
+            worst = worst.max(stall);
+        }
+        let wanted = if second > 0.0 { second + 2.0 * MS } else { 0.0 };
+        self.cover = wanted.max(self.cover - STALL_RELEASE);
     }
 
     fn forget_delay(&mut self) {
@@ -507,7 +575,7 @@ impl Clock {
 
     /// Margin the best frames should have.
     fn target(&self) -> f64 {
-        let needed = self.lead_peak + HALF as f64 + MS + self.usual_lateness();
+        let needed = self.lead_peak + HALF as f64 + MS + self.usual_lateness().max(self.cover);
         needed.clamp(self.mode.base_ms() * MS, self.mode.max_ms() * MS)
     }
 
