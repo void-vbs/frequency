@@ -277,8 +277,10 @@ impl Receiver {
         self.shared.emit();
     }
 
-    /// Says goodbye because the program is closing; the phone will keep trying.
+    /// Says goodbye because the program is closing; the phone will keep trying,
+    /// so from now on nobody answers it.
     pub fn shut_down(&self) {
+        self.shared.stop.store(true, Ordering::Relaxed);
         self.shared.end_session(ByeReason::Shutdown);
     }
 
