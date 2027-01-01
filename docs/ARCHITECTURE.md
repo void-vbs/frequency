@@ -1,6 +1,6 @@
 # Frequency: architecture and contracts
 
-Frequency turns an Android phone into a Windows microphone over the local Wi-Fi.
+Frequency turns an Android phone into a Windows or Linux microphone over the local Wi-Fi.
 No ads, accounts, internet servers or telemetry. Priorities, in order:
 audio quality, privacy, ease of use, looks.
 
@@ -13,8 +13,8 @@ change this file first, then the code.
 |---|---|
 | `crates/frequency-core` | Protocol, crypto, audio processing, receiver and sender. Plain Rust, no UI |
 | `crates/frequency-android` | `cdylib` with the JNI bridge over the core's sender |
-| `desktop/src-tauri` | Windows app (Tauri 2): audio output, tray, commands, installer |
-| `desktop/ui` | Windows interface: static HTML, CSS and JS modules, no build step, no CDN |
+| `desktop/src-tauri` | Windows and Linux app (Tauri 2): audio output, tray, commands, installers. What depends on the system is in `src/sound`, `src/cable` and `src/system`, one file for each |
+| `desktop/ui` | Its interface: static HTML, CSS and JS modules, no build step, no CDN |
 | `android/` | Android app: Kotlin, Jetpack Compose, minSdk 26, targetSdk 36 |
 | `design/` | Brand guide, tokens, logo and icon sources |
 
@@ -135,7 +135,9 @@ confirm before pairing):
 with `k` and `t` in base64url without padding and `n` percent-encoded.
 
 Secrets: the PC keeps its private key and paired phones in its app data folder,
-the key protected with DPAPI. Android encrypts its key with an Android Keystore
+the key protected with DPAPI on Windows. On Linux, where not every desktop has a
+keyring, the folder is 0700 and its files 0600. Packets from outside the private
+IPv4 ranges are dropped before anything else. Android encrypts its key with an Android Keystore
 key and excludes it from backups. Never log keys, tokens or audio.
 
 ## Desktop: Rust to UI
@@ -154,6 +156,7 @@ key and excludes it from backups. Never log keys, tokens or audio.
 | `refresh_devices` | `AppState` |
 | `install_cable` | nothing; runs the bundled VB-CABLE setup |
 | `rename_cable_mic {original}` | `AppState`; `false` shows the microphone as "Frequency", `true` restores its name. Asks for elevation |
+| `open_firewall` | `AppState`; Linux only. Lets UDP 47800 in from private networks, in ufw or firewalld, through `pkexec` |
 | `start_recording` / `stop_recording` | nothing / path of a WAV file |
 | `read_recording` | bytes of the last finished recording, to play it |
 | `open_recordings` | nothing |
@@ -163,7 +166,7 @@ Commands reject with a string error code: `pairing_unavailable` (also when the
 PC has no local network),
 `phone_not_found`, `bad_settings`, `save_failed`, `cable_not_bundled`,
 `cable_cancelled`, `cable_failed`, `cable_restart_needed`, `cable_mic_missing`,
-`cable_name_failed`, `not_connected`,
+`cable_name_failed`, `firewall_cancelled`, `firewall_failed`, `not_connected`,
 `already_recording`, `not_recording`, `recording_failed`, `no_recording`,
 `recording_too_long`, `url_not_allowed`,
 `open_failed`, `internal`. `install_cable` returns when the device exists.
@@ -177,6 +180,8 @@ type AppState = {
   status: "starting" | "waiting" | "connecting" | "connected" | "no_cable" | "error"
   error: null | "port_in_use" | "device_lost" | "audio_failed" | "internal"
   version: string
+  platform: "windows" | "linux"
+  firewall: null | "ufw" | "firewalld" // on, and not opened from here yet
   pc_name: string
   phone: null | { id: string, name: string, battery: number | null }
   muted: boolean
@@ -212,6 +217,31 @@ microphone path and the recording program add.
 `levels` pauses while the window is hidden. `status` can be `no_cable` with a
 phone connected. A chosen device that disappears gives `device_lost`; the app
 never moves to another one by itself.
+
+A text of the interface can have a version for one system: `key@linux` wins over
+`key` there.
+
+## Linux
+
+`src/sound/linux.rs` talks to the sound server with PulseAudio's protocol, which
+PipeWire speaks too, so there is one program for both.
+
+- **Microphone.** `module-null-sink` makes an output that nobody hears,
+  `frequency_output`, and `module-remap-source` a microphone that records it,
+  `frequency_microphone`, shown as "Frequency". No driver, no administrator. They
+  are made at the start, made again if the server restarts, and removed on quit.
+  After a crash they stay until the session ends and the next run uses them.
+- **Nothing else gets in.** The server picks that output for every program when the
+  computer has no other, for example when Bluetooth headphones turn off. So the
+  output has three channels, the voice goes only in the third (LFE), and the
+  microphone records only that one. Stereo and mono sound stays in the first two.
+  A surround programme could still be heard through its bass channel.
+- **Nothing goes out.** The stream is opened with `DONT_MOVE`: if the output goes
+  away the voice stops, and never moves to the speakers.
+- **Defaults.** If the server switches to the new devices, the previous ones are
+  put back.
+- **Packages.** Built on Ubuntu 22.04 by `scripts/build-linux.sh`, so they need
+  glibc 2.35. The AppImage carries WebKitGTK and GStreamer; the others use the system's.
 
 ## Android: service to UI
 

@@ -5,7 +5,7 @@ import { ago, t } from '../i18n.js';
 import { CABLE_URL, REPO_URL } from '../links.js';
 
 const PROJECTS = [
-  ['Tauri', 'MIT / Apache-2.0'], ['snow', 'MIT / Apache-2.0'], ['cpal', 'Apache-2.0'],
+  ['Tauri', 'MIT / Apache-2.0'], ['snow', 'MIT / Apache-2.0'], ['cpal', 'Apache-2.0'], ['libpulse-binding', 'MIT / Apache-2.0'],
   ['DeepFilterNet', 'MIT / Apache-2.0'], ['nnnoiseless / RNNoise', 'BSD-3-Clause'], ['Archivo', 'SIL OFL 1.1'],
 ];
 
@@ -13,6 +13,7 @@ export class SettingsView {
   constructor(app) {
     this.app = app;
     const save = (key) => (value) => app.saveSettings({ [key]: value });
+    const onWindows = app.state.platform === 'windows';
     this.title = h('h1', { tabindex: '-1' }, t('set.title'));
 
     this.output = h('select', {
@@ -66,7 +67,7 @@ export class SettingsView {
       section('about',
         h('div', { class: 'about' }, h('div', {}, h('p', { class: 'row-label' }, 'Frequency'), this.version),
           h('p', {}, t('about.what')), link(t('about.source'), REPO_URL)),
-        h('div', { class: 'about' }, h('p', {}, t('about.cable')), link(t('about.cable_link'), CABLE_URL)),
+        ...(onWindows ? [h('div', { class: 'about' }, h('p', {}, t('about.cable')), link(t('about.cable_link'), CABLE_URL))] : []),
         h('details', { class: 'about' }, h('summary', {}, icon('chevron'), h('span', {}, t('about.licences'))),
           h('p', {}, t('about.licence_app', { licence: 'MIT' })), h('p', {}, t('about.licence_deps')),
           h('ul', {}, PROJECTS.map(([name, licence]) => h('li', {}, `${name}, ${licence}`))))));
@@ -93,12 +94,12 @@ export class SettingsView {
     text(this.outputHelp, t(device && !device.is_cable ? 'set.feedback_warn' : 'set.output_help'));
   }
 
-  updateMic({ cable_mic: mic }) {
+  updateMic({ cable_mic: mic, platform }) {
     text(this.micName, mic?.name ?? t('set.mic_missing'));
     text(this.micHelp, t(mic?.renamed ? 'set.mic_renamed_help' : 'set.mic_help'));
     text(this.micButton.querySelector('span'), t(mic?.renamed ? 'set.mic_restore' : 'set.mic_rename'));
     show(this.micHelp, Boolean(mic));
-    show(this.micButton, Boolean(mic));
+    show(this.micButton, Boolean(mic) && platform === 'windows'); // elsewhere the name is ours already
     this.micButton.disabled = Boolean(this.micBusy);
   }
 

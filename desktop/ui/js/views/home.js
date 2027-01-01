@@ -340,7 +340,7 @@ export class HomeView {
     const chosen = state.settings.output_device;
     const device = chosen && state.output_devices.find((d) => d.id === chosen);
     const elsewhere = Boolean(device && !device.is_cable);
-    text(this.useName, state.cable_mic?.name ?? 'CABLE Output');
+    text(this.useName, state.cable_mic?.name ?? (state.platform === 'windows' ? 'CABLE Output' : 'Frequency'));
     show(this.useCable, !elsewhere);
     show(this.useOther, elsewhere);
     if (elsewhere) text(this.useOther, t('use.not_cable', { name: device.name }));

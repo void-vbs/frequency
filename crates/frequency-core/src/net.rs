@@ -31,12 +31,16 @@ fn reachable(
 ) -> Vec<Ipv4Addr> {
     const VIRTUAL: [&str; 8] =
         ["vethernet", "vmware", "virtualbox", "wsl", "docker", "hyper-v", "tailscale", "zerotier"];
+    const VIRTUAL_ON_LINUX: [&str; 11] =
+        ["virbr", "vboxnet", "vmnet", "br-", "veth", "podman", "cni", "lxc", "tun", "tap", "wg"];
     let mut found: Vec<Ipv4Addr> = interfaces
         .into_iter()
         .filter(|(name, ip)| {
             let name = name.to_lowercase();
             // With a Hyper-V external switch, the real network is on a "vEthernet".
-            let real = Some(*ip) == default || !VIRTUAL.iter().any(|v| name.contains(v));
+            let made_up = VIRTUAL.iter().any(|v| name.contains(v))
+                || VIRTUAL_ON_LINUX.iter().any(|v| name.starts_with(v));
+            let real = Some(*ip) == default || !made_up;
             real && is_lan(*ip) && !ip.is_loopback() && !ip.is_link_local()
         })
         .map(|(_, ip)| ip)
@@ -85,6 +89,8 @@ mod tests {
             || [("vEthernet (WSL)", wsl), ("Ethernet", public), ("Wi-Fi", lan)].map(|(n, ip)| (n.into(), ip));
         assert_eq!(reachable(adapters(), Some(lan)), [lan]);
         assert_eq!(reachable(adapters(), None), [lan]);
+        let on_linux = [("virbr0", wsl), ("br-1f2e", wsl), ("wlan0", lan)].map(|(n, ip)| (n.into(), ip));
+        assert_eq!(reachable(on_linux, Some(lan)), [lan]);
         let bridged = [("Ethernet 2".into(), Ipv4Addr::LOCALHOST), ("vEthernet (External)".into(), lan)];
         assert_eq!(reachable(bridged, Some(lan)), [lan]);
     }

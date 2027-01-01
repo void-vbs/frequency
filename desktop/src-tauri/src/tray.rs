@@ -33,7 +33,39 @@ impl Look {
     }
 }
 
+/// Somewhere to find Frequency once its window is closed.
+pub fn exists() -> bool {
+    #[cfg(target_os = "linux")]
+    return crate::system::has_tray();
+    #[cfg(not(target_os = "linux"))]
+    true
+}
+
+/// Started to stay in the tray, but this desktop may have none.
+pub fn show_window_without_tray(handle: &AppHandle) {
+    #[cfg(target_os = "linux")]
+    {
+        let handle = handle.clone();
+        std::thread::spawn(move || {
+            // At sign-in the panel may take longer than we do.
+            for _ in 0..20 {
+                if exists() {
+                    return;
+                }
+                std::thread::sleep(std::time::Duration::from_secs(1));
+            }
+            show_window(&handle);
+        });
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = handle;
+}
+
 pub fn create(handle: &AppHandle, app: &Arc<App>) -> tauri::Result<()> {
+    #[cfg(target_os = "linux")]
+    if !crate::system::has_tray_library() {
+        return Ok(());
+    }
     // The words are set by the first `update`.
     let open = MenuItem::with_id(handle, "open", "Frequency", true, None::<&str>)?;
     let mute = CheckMenuItem::with_id(handle, "mute", "Mute", true, false, None::<&str>)?;
@@ -79,7 +111,7 @@ pub fn show_window(handle: &AppHandle) {
 
 pub fn update(handle: &AppHandle, state: &AppState, spanish: bool) {
     let Some(tray) = handle.try_state::<Tray>() else { return };
-    // Windows ticks the item by itself when clicked, so always correct it.
+    // The system ticks the item by itself when clicked, so always correct it.
     let _ = tray.mute.set_checked(state.muted);
     let look = match (state.connected(), state.muted) {
         (_, true) => Look::Muted,

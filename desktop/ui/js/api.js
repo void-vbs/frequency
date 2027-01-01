@@ -18,6 +18,7 @@ export const api = {
   forgetPhone: (id) => invoke('forget_phone', { id }),
   refreshDevices: () => invoke('refresh_devices'),
   installCable: () => invoke('install_cable'),
+  openFirewall: () => invoke('open_firewall'),
   renameCableMic: (original) => invoke('rename_cable_mic', { original }),
   startRecording: () => invoke('start_recording'),
   stopRecording: () => invoke('stop_recording'),

@@ -3,7 +3,9 @@
 use crate::cable::{self, CableMic};
 use crate::settings::{Settings, Store, recording_path};
 use crate::sound::{self, OutputDevice, Playing};
-use crate::system::{self, Elevated};
+use crate::system;
+#[cfg(windows)]
+use crate::system::Elevated;
 use frequency_core::DEFAULT_PORT;
 use frequency_core::receiver::{Event, Phase, Receiver, ReceiverConfig, Snapshot, StartError, default_bind};
 use serde::Serialize;
@@ -31,6 +33,9 @@ pub struct AppState {
     status: &'static str,
     error: Option<&'static str>,
     version: &'static str,
+    platform: &'static str,
+    /// A firewall that may be keeping phones out.
+    firewall: Option<&'static str>,
     pc_name: String,
     phone: Option<Phone>,
     pub muted: bool,
@@ -87,6 +92,8 @@ pub struct App {
     installing_cable: AtomicBool,
     renaming_cable: AtomicBool,
     quitting: AtomicBool,
+    #[cfg(target_os = "linux")]
+    firewall: Option<system::Firewall>,
 }
 
 struct Inner {
@@ -105,10 +112,12 @@ struct Inner {
 impl App {
     pub fn new(handle: AppHandle) -> Result<Arc<Self>, Box<dyn std::error::Error>> {
         let store = Store::new(handle.path().app_data_dir()?)?;
-        let recordings = handle.path().audio_dir().or_else(|_| handle.path().document_dir())?;
+        // A small Linux desktop may have set up neither music nor documents.
+        let paths = handle.path();
+        let recordings = paths.audio_dir().or_else(|_| paths.document_dir()).or_else(|_| paths.home_dir())?;
         let settings = store.settings();
         Ok(Arc::new(Self {
-            pc_name: std::env::var("COMPUTERNAME").unwrap_or_else(|_| "PC".into()),
+            pc_name: system::computer_name(),
             recordings: recordings.join("Frequency"),
             receiver: OnceLock::new(),
             inner: Mutex::new(Inner {
@@ -124,6 +133,8 @@ impl App {
             installing_cable: AtomicBool::new(false),
             renaming_cable: AtomicBool::new(false),
             quitting: AtomicBool::new(false),
+            #[cfg(target_os = "linux")]
+            firewall: system::Firewall::active(),
             handle,
             store,
         }))
@@ -229,6 +240,10 @@ impl App {
                 continue;
             };
 
+            // The sound server can restart and take the microphone with it.
+            if cfg!(target_os = "linux") && due && playing.is_none() {
+                self.refresh_devices();
+            }
             if playing.as_ref().is_some_and(Playing::failed) {
                 playing = None;
                 receiver.close_output();
@@ -305,7 +320,7 @@ impl App {
                 continue;
             }
             // The name can also be changed in Windows.
-            if tick % 100 == 0 {
+            if cfg!(windows) && tick % 100 == 0 {
                 self.refresh_cable_mic();
             }
             let snapshot = receiver.snapshot();
@@ -334,6 +349,8 @@ impl App {
             status,
             error,
             version: env!("CARGO_PKG_VERSION"),
+            platform: std::env::consts::OS,
+            firewall: self.closed_firewall(),
             pc_name: self.pc_name.clone(),
             muted: snapshot.as_ref().is_some_and(|s| s.muted),
             recording: inner.recording,
@@ -380,7 +397,7 @@ impl App {
         match self.lock().settings.lang {
             Lang::Es => true,
             Lang::En => false,
-            Lang::Auto => system::windows_is_in_spanish(),
+            Lang::Auto => system::is_in_spanish(),
         }
     }
 
@@ -465,6 +482,9 @@ impl App {
     }
 
     pub fn refresh_devices(&self) {
+        // Also brings it back after the sound server restarts.
+        #[cfg(target_os = "linux")]
+        sound::create_microphone();
         let devices = sound::devices();
         self.lock().devices = devices;
         self.refresh_cable_mic();
@@ -529,7 +549,8 @@ impl App {
         if system::open(&self.recordings.to_string_lossy()) { Ok(()) } else { Err("open_failed") }
     }
 
-    /// Runs the bundled VB-CABLE setup and waits for its device to appear.
+    /// Makes the virtual microphone exist. On Windows, that is running the
+    /// bundled VB-CABLE setup and waiting for its device to appear.
     pub fn install_cable(&self) -> Result<(), Failure> {
         if self.installing_cable.swap(true, Ordering::AcqRel) {
             return Err("cable_failed");
@@ -540,6 +561,7 @@ impl App {
         result
     }
 
+    #[cfg(windows)]
     fn install_cable_now(&self) -> Result<(), Failure> {
         let folder = self.handle.path().resource_dir().map_err(|_| "cable_not_bundled")?.join("vbcable");
         // Windows' own programs do not understand the \\?\ prefix.
@@ -569,6 +591,12 @@ impl App {
         Err("cable_failed")
     }
 
+    #[cfg(target_os = "linux")]
+    fn install_cable_now(&self) -> Result<(), Failure> {
+        self.refresh_devices();
+        if self.lock().devices.iter().any(|d| d.is_cable) { Ok(()) } else { Err("cable_failed") }
+    }
+
     /// Shows VB-CABLE's microphone as "Frequency" in other programs, or with
     /// the name it had. Windows asks for administrator permission.
     pub fn rename_cable_mic(&self, original: bool) -> Result<(), Failure> {
@@ -582,6 +610,7 @@ impl App {
         result
     }
 
+    #[cfg(windows)]
     fn rename_cable_mic_now(&self, original: bool) -> Result<(), Failure> {
         // No permission prompt for something that cannot work.
         if cable::microphone().is_none() {
@@ -601,8 +630,41 @@ impl App {
         }
     }
 
+    /// On Linux the microphone is ours and has its name from the start.
+    #[cfg(target_os = "linux")]
+    fn rename_cable_mic_now(&self, _original: bool) -> Result<(), Failure> {
+        Err("cable_name_failed")
+    }
+
+    /// Lets phones through this PC's firewall, which asks for the password.
+    pub fn open_firewall(&self) -> Result<(), Failure> {
+        #[cfg(target_os = "linux")]
+        if let Some(firewall) = self.firewall {
+            match firewall.open() {
+                system::Elevated::Done => {
+                    let _ = self.store.save_firewall_open();
+                    self.publish();
+                }
+                system::Elevated::Declined => return Err("firewall_cancelled"),
+                system::Elevated::Failed => return Err("firewall_failed"),
+            }
+        }
+        Ok(())
+    }
+
+    /// Its name, while it may be keeping phones out.
+    fn closed_firewall(&self) -> Option<&'static str> {
+        #[cfg(target_os = "linux")]
+        return self.firewall.filter(|_| !self.store.firewall_open()).map(|f| f.name());
+        #[cfg(not(target_os = "linux"))]
+        None
+    }
+
     pub fn quit(&self) {
         self.quitting.store(true, Ordering::Relaxed);
+        // Before saying goodbye, after which the phone starts calling again.
+        #[cfg(target_os = "linux")]
+        sound::remove_microphone();
         if let Some(receiver) = self.receiver.get() {
             let _ = receiver.stop_recording();
             receiver.shut_down();

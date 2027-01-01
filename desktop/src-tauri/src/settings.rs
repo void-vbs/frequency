@@ -132,7 +132,7 @@ pub struct Store {
 
 impl Store {
     pub fn new(folder: PathBuf) -> io::Result<Self> {
-        std::fs::create_dir_all(&folder)?;
+        system::create_private_folder(&folder)?;
         // Voices that version 0.2 downloaded, 20 MB that nothing uses now.
         let _ = std::fs::remove_file(folder.join("frequency-voices-1.safetensors"));
         Ok(Self { folder })
@@ -175,7 +175,7 @@ impl Store {
         self.write("phones.json", &serde_json::to_vec_pretty(&saved)?)
     }
 
-    /// This PC's key, protected with the Windows account. When it cannot be read
+    /// This PC's key, protected with the person's account. When it cannot be read
     /// any more, a new one is made and the phones have to be paired again.
     pub fn identity(&self) -> Result<Identity, Box<dyn std::error::Error>> {
         let path = self.folder.join("identity.bin");
@@ -191,9 +191,21 @@ impl Store {
             Err(e) => return Err(e.into()),
         }
         let identity = Identity::generate()?;
-        let sealed = system::protect(&identity.to_bytes()[..]).ok_or("Windows could not protect the key")?;
+        let sealed =
+            system::protect(&identity.to_bytes()[..]).ok_or("the system could not protect the key")?;
         self.write("identity.bin", &sealed)?;
         Ok(identity)
+    }
+
+    /// The person already let phones through the firewall from here.
+    #[cfg(target_os = "linux")]
+    pub fn firewall_open(&self) -> bool {
+        self.folder.join("firewall-open").exists()
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn save_firewall_open(&self) -> io::Result<()> {
+        self.write("firewall-open", b"")
     }
 
     fn read<T: serde::de::DeserializeOwned>(&self, name: &str) -> Option<T> {
@@ -212,7 +224,7 @@ impl Store {
     fn write(&self, name: &str, bytes: &[u8]) -> io::Result<()> {
         let path = self.folder.join(name);
         let temporary = path.with_extension("new");
-        std::fs::write(&temporary, bytes)?;
+        system::write_private_file(&temporary, bytes)?;
         std::fs::rename(&temporary, &path)
     }
 }
@@ -270,9 +282,12 @@ mod tests {
 
         let identity = store.identity().unwrap();
         assert_eq!(store.identity().unwrap().public, identity.public);
-        let sealed = std::fs::read(folder.join("identity.bin")).unwrap();
-        let private = &identity.to_bytes()[..32];
-        assert!(!sealed.windows(32).any(|w| w == private), "the key is not in the clear");
+        #[cfg(windows)]
+        {
+            let sealed = std::fs::read(folder.join("identity.bin")).unwrap();
+            let private = &identity.to_bytes()[..32];
+            assert!(!sealed.windows(32).any(|w| w == private), "the key is not in the clear");
+        }
 
         let phones = vec![PairedPhone { key: [7; 32], name: "Ñandú".into(), last_seen: 5 }];
         store.save_phones(&phones).unwrap();

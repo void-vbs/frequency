@@ -1,5 +1,5 @@
 import { api } from '../api.js';
-import { button } from '../controls.js';
+import { button, toast } from '../controls.js';
 import { figure, h, icon, show, text } from '../dom.js';
 import { t } from '../i18n.js';
 import { DOWNLOAD_URL } from '../links.js';
@@ -29,6 +29,11 @@ export class PairingView {
       h('details', { class: 'pairing-help' }, h('summary', {}, icon('chevron'), h('span', {}, t('pair.trouble'))), h('p', {}, t('pair.trouble_help'))),
       h('div', { class: 'pairing-foot' }, h('p', {}, t('pair.privacy')),
         button({ label: t('pair.download'), iconName: 'external-link', kind: 'quiet', onclick: () => app.openUrl(DOWNLOAD_URL) })));
+    this.allow = button({ label: t('firewall.action'), iconName: 'wifi', kind: 'primary', onclick: () => this.openFirewall() });
+    this.firewallNote = h('p', { class: 'help', role: 'alert', hidden: true });
+    this.firewall = h('section', { class: 'group pairing-firewall', hidden: true },
+      h('h2', {}, t('firewall.title')), h('p', {}, t('firewall.body')), this.firewallNote, h('div', { class: 'actions' }, this.allow));
+    this.el.querySelector('.pairing-code').before(this.firewall);
     this.onVisible = () => { if (this.active && !document.hidden && this.stale) this.request(); };
     document.addEventListener('visibilitychange', this.onVisible);
   }
@@ -43,7 +48,21 @@ export class PairingView {
   update(state) {
     text(this.title, t(state.paired.length ? 'pair.title_other' : 'pair.title'));
     this.pcName = state.pc_name;
+    show(this.firewall, Boolean(state.firewall));
     if (!this.active) { this.active = true; this.request(); }
+  }
+
+  async openFirewall() {
+    this.allow.disabled = true;
+    show(this.firewallNote, false);
+    try {
+      this.app.receive(await api.openFirewall());
+      toast(t('firewall.done'));
+    } catch (code) {
+      text(this.firewallNote, t(String(code) === 'firewall_cancelled' ? 'firewall.cancelled' : 'firewall.failed', { name: this.app.state.firewall }));
+      show(this.firewallNote, true);
+    }
+    this.allow.disabled = false;
   }
 
   leave() {

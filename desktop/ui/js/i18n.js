@@ -3,6 +3,7 @@ import en from './lang/en.js';
 
 const dictionaries = { es, en };
 let lang = 'en';
+let platform = '';
 
 export function resolveLang(setting) {
   if (setting === 'es' || setting === 'en') return setting;
@@ -14,11 +15,14 @@ export function setLang(next) {
   document.documentElement.lang = next;
 }
 
+/** 'windows' or 'linux'. A text can have its own version for one: 'key@linux'. */
+export function setPlatform(next) { platform = next; }
+
 export const currentLang = () => lang;
 
 /** t('key', { name: 'x' }) replaces {name}. A missing key shows itself, so it gets noticed. */
 export function t(key, vars) {
-  const raw = dictionaries[lang][key] ?? dictionaries.en[key] ?? key;
+  const raw = dictionaries[lang][`${key}@${platform}`] ?? dictionaries[lang][key] ?? dictionaries.en[key] ?? key;
   return vars ? raw.replace(/\{(\w+)\}/g, (_, k) => String(vars[k] ?? _)) : raw;
 }
 

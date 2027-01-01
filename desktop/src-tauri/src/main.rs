@@ -2,9 +2,13 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+#[cfg_attr(windows, path = "cable/windows.rs")]
+#[cfg_attr(target_os = "linux", path = "cable/linux.rs")]
 mod cable;
 mod settings;
 mod sound;
+#[cfg_attr(windows, path = "system/windows.rs")]
+#[cfg_attr(target_os = "linux", path = "system/linux.rs")]
 mod system;
 mod tray;
 
@@ -12,7 +16,7 @@ use app::{App, AppState, Failure, Pairing};
 use std::sync::Arc;
 use tauri::{Manager, State, WindowEvent};
 
-/// Given by Windows at sign-in, to start in the tray.
+/// Given at sign-in, to start in the tray.
 const HIDDEN: &str = "--hidden";
 
 type Shared<'a> = State<'a, Arc<App>>;
@@ -71,6 +75,12 @@ fn rename_cable_mic(app: Shared, original: bool) -> Result<AppState, Failure> {
 }
 
 #[tauri::command(async)]
+fn open_firewall(app: Shared) -> Result<AppState, Failure> {
+    app.open_firewall()?;
+    Ok(app.state())
+}
+
+#[tauri::command(async)]
 fn start_recording(app: Shared) -> Result<(), Failure> {
     app.start_recording()
 }
@@ -99,11 +109,12 @@ fn open_url(url: &str) -> Result<(), Failure> {
 }
 
 fn main() {
+    #[cfg(windows)]
     // For the installer and the button in Settings, as administrator.
     if let Some(task) = cable::Task::from_arguments(std::env::args()) {
         std::process::exit(cable::run(task) as i32);
     }
-    system::forbid_throttling();
+    system::prepare();
     let result = tauri::Builder::default()
         // First, so that a second copy ends before it touches anything.
         .plugin(tauri_plugin_single_instance::init(|handle, _, _| tray::show_window(handle)))
@@ -119,6 +130,7 @@ fn main() {
             refresh_devices,
             install_cable,
             rename_cable_mic,
+            open_firewall,
             start_recording,
             stop_recording,
             read_recording,
@@ -133,6 +145,8 @@ fn main() {
             app.run();
             if !std::env::args().any(|a| a == HIDDEN) {
                 tray::show_window(handle);
+            } else {
+                tray::show_window_without_tray(handle);
             }
             Ok(())
         })
@@ -140,7 +154,7 @@ fn main() {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 let app = window.state::<Arc<App>>();
                 api.prevent_close();
-                if app.close_to_tray() {
+                if app.close_to_tray() && tray::exists() {
                     let _ = window.hide();
                 } else {
                     app.quit();

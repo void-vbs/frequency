@@ -82,7 +82,7 @@ pub fn prioritize_thread() {
 }
 
 /// Windows slows down hidden windows and their timers, which would be heard.
-pub fn forbid_throttling() {
+pub fn prepare() {
     let state = PROCESS_POWER_THROTTLING_STATE {
         Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
         ControlMask: PROCESS_POWER_THROTTLING_EXECUTION_SPEED
@@ -100,9 +100,22 @@ pub fn forbid_throttling() {
     }
 }
 
-pub fn windows_is_in_spanish() -> bool {
+pub fn is_in_spanish() -> bool {
     // SAFETY: no arguments. The low 10 bits are the language; 0x0a is Spanish.
     unsafe { GetUserDefaultUILanguage() & 0x3ff == 0x0a }
+}
+
+pub fn computer_name() -> String {
+    std::env::var("COMPUTERNAME").unwrap_or_else(|_| "PC".into())
+}
+
+/// Creates the folder for the app's data. Windows already keeps others out of it.
+pub fn create_private_folder(folder: &std::path::PathBuf) -> std::io::Result<()> {
+    std::fs::create_dir_all(folder)
+}
+
+pub fn write_private_file(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    std::fs::write(path, bytes)
 }
 
 /// Such as `2026-12-26 18.05.09`, valid in a file name.

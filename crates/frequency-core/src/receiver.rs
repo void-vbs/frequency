@@ -495,6 +495,10 @@ impl Shared {
     }
 
     fn receive(&self, bytes: &[u8], from: SocketAddr) {
+        // Not every system has a firewall that keeps the internet out.
+        if !matches!(from.ip(), IpAddr::V4(ip) if net::is_lan(ip)) {
+            return;
+        }
         let at = Instant::now();
         match Packet::parse(bytes) {
             Some(Packet::Data { session, nonce, ciphertext }) => {

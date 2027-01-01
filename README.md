@@ -2,17 +2,17 @@
 
 # Frequency
 
-**Usa tu teléfono Android como micrófono de tu PC con Windows, por Wi-Fi.** Gratis, de código abierto, sin anuncios y sin cuentas.
+**Usa tu teléfono Android como micrófono de tu PC con Windows o Linux, por Wi-Fi.** Gratis, de código abierto, sin anuncios y sin cuentas.
 
 [English below](#english)
 
-> **Versión 0.3.0, prototipo.** Probada con un teléfono y una tableta reales, en una sola PC. Si algo falla, cuéntalo en [Issues](../../issues).
+> **Prototipo.** La versión para Windows se probó con un teléfono y una tableta reales, en una sola PC. La de Linux es nueva (0.4.0) y funciona con la misma app para Android. Si algo falla, cuéntalo en [Issues](../../issues).
 
 ## Instalación rápida
 
-Necesitas Windows 10 u 11 de 64 bits, un teléfono con Android 8 o posterior, y los dos en la misma red Wi-Fi.
+Necesitas Windows 10 u 11 de 64 bits, o [Linux](#en-linux), un teléfono con Android 8 o posterior, y los dos en la misma red Wi-Fi.
 
-### 1. En la PC
+### 1. En la PC con Windows
 
 1. Descarga `Frequency-Setup-…-x64.exe` desde [Releases](../../releases/latest).
 2. Ábrelo y acepta el permiso de administrador. Si aparece "Windows protegió su PC", es porque el instalador aún no tiene firma digital de pago: elige **Más información** y luego **Ejecutar de todas formas**.
@@ -40,11 +40,28 @@ En Discord, apaga la supresión de ruido y el control automático de ganancia: F
 
 El instalador le pone ese nombre. Si todavía aparece como **CABLE Output**, es el mismo micrófono: abre **Ajustes** en la PC y pulsa **Mostrar como «Frequency»**. Ahí mismo puedes restaurar el original, y al desinstalar Frequency se restaura solo.
 
+## En Linux
+
+Descarga un archivo de la [versión para Linux](../../releases/tag/v0.4.0). Son para procesadores x86 de 64 bits:
+
+| Archivo | Para quién |
+|---|---|
+| `Frequency-…-x86_64.AppImage` | Cualquier distribución con glibc 2.35 o posterior (de 2022 en adelante). Trae todo lo que necesita |
+| `Frequency-…-amd64.deb` | Ubuntu 22.04, Debian 12, Linux Mint 21, y posteriores |
+| `Frequency-…-linux-x86_64.tar.gz` | Solo el programa, para quien prefiere ponerlo a mano. Necesita WebKitGTK 4.1, libayatana-appindicator y libpulse |
+
+El AppImage necesita permiso para ejecutarse: clic derecho, **Propiedades**, **Permitir ejecutar como programa**. Los pasos del teléfono son los mismos que en Windows.
+
+- **No hay que instalar ningún micrófono virtual.** Frequency crea uno llamado **Frequency** mientras está abierto, con PipeWire o PulseAudio, sin permisos de administrador. Solo lleva tu voz: la música y los demás sonidos de la PC no entran en él. La excepción es el canal de graves de un sonido envolvente 5.1, y solo si la PC no tiene otra salida de sonido.
+- **Cortafuegos:** si usas `ufw` o `firewalld`, la pantalla del código te ofrece permitir la conexión. Solo abre el puerto 47800 UDP, y solo para redes privadas. Para quitar después las reglas de `ufw`, búscalas por el comentario `Frequency` en `sudo ufw status numbered`. En `firewalld`, míralas con `sudo firewall-cmd --list-rich-rules`.
+- **Bandeja del sistema:** al cerrar la ventana, Frequency sigue en la bandeja. Si tu escritorio no tiene bandeja, como GNOME sin extensiones, cerrar la ventana cierra el programa. Minimízala para seguir hablando.
+- **La clave de esta PC** se guarda en `~/.local/share/io.github.frequencymic`, en un archivo que solo tu usuario puede leer. No va cifrada, así que no compartas esa carpeta.
+
 ## Si algo no funciona
 
 | Problema | Solución |
 |---|---|
-| El teléfono no encuentra la PC | En Windows: Configuración > Red e Internet > propiedades de tu Wi-Fi > **Red privada**. Revisa que no usas la red de invitados ni una VPN. |
+| El teléfono no encuentra la PC | En Linux, permite la conexión en tu cortafuegos. En Windows: Configuración > Red e Internet > propiedades de tu Wi-Fi > **Red privada**. Revisa que no usas la red de invitados ni una VPN. |
 | Dejé de oír el sonido de la PC | VB-CABLE puede quedar como altavoz predeterminado. Vuelve a elegir tus altavoces en la configuración de sonido. |
 | No aparece Frequency ni CABLE Output | Reinicia la PC. |
 | Un programa dejó de usar el micrófono tras cambiarle el nombre | Vuelve a elegirlo en ese programa. |
@@ -73,11 +90,18 @@ cargo test --workspace
 
 El diseño técnico está en [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) y la guía de marca en [`design/BRAND.md`](design/BRAND.md).
 
+En Linux, con las bibliotecas que indica [`scripts/build-linux.sh`](scripts/build-linux.sh):
+
+```bash
+cargo test --workspace
+./scripts/build-linux.sh
+```
+
 ## Créditos y licencia
 
 Frequency usa la [licencia MIT](LICENSE).
 
-El instalador incluye **[VB-CABLE](https://www.vb-cable.com)**, de VB-Audio Software. VB-CABLE es *donationware* y todas las contribuciones son bienvenidas. No forma parte del código de Frequency ni de su licencia, y su nombre sigue visible en el micrófono. Para usarlo en empresas o instituciones, consulta [sus condiciones](https://vb-audio.com/Services/licensing.htm).
+El instalador para Windows incluye **[VB-CABLE](https://www.vb-cable.com)**, de VB-Audio Software. VB-CABLE es *donationware* y todas las contribuciones son bienvenidas. No forma parte del código de Frequency ni de su licencia, y su nombre sigue visible en el micrófono. Para usarlo en empresas o instituciones, consulta [sus condiciones](https://vb-audio.com/Services/licensing.htm).
 
 La tipografía es Archivo, con licencia [OFL](design/fonts/OFL.txt).
 
@@ -85,9 +109,9 @@ La tipografía es Archivo, con licencia [OFL](design/fonts/OFL.txt).
 
 ## English
 
-**Use your Android phone as a microphone for your Windows PC, over Wi-Fi.** Free, open source, no ads, no accounts.
+**Use your Android phone as a microphone for your Windows or Linux PC, over Wi-Fi.** Free, open source, no ads, no accounts.
 
-You need 64-bit Windows 10 or 11, a phone with Android 8 or later, and both on the same Wi-Fi network.
+You need 64-bit Windows 10 or 11, or [Linux](#on-linux), a phone with Android 8 or later, and both on the same Wi-Fi network.
 
 1. **PC:** download `Frequency-Setup-…-x64.exe` from [Releases](../../releases/latest) and run it. The installer is not code-signed yet, so Windows may warn you: choose **More info**, then **Run anyway**. Accept installing VB-CABLE and restart if asked. Then mark your network as **Private** in **Settings > Network & internet**, or Windows will block the phone.
 2. **Phone:** download `Frequency-….apk` from [Releases](../../releases/latest), open it and allow the installation.
@@ -96,8 +120,17 @@ You need 64-bit Windows 10 or 11, a phone with Android 8 or later, and both on t
 
 **The phone can't find the PC?** Mark your Wi-Fi as a **Private network** in Windows settings, and check that you are not on a guest network or a VPN. **No sound from your speakers after installing?** Choose your speakers again in the Windows sound settings.
 
+### On Linux
+
+Download a file from the [Linux version](../../releases/tag/v0.4.0), for 64-bit x86 processors: the **AppImage** works on any distribution with glibc 2.35 or later (2022 onwards) and brings everything it needs; the **.deb** is for Ubuntu 22.04, Debian 12, Linux Mint 21 and later; the **.tar.gz** has only the program and needs WebKitGTK 4.1, libayatana-appindicator and libpulse. The AppImage needs permission to run: right click, **Properties**, **Executable as program**. On the phone, the steps are the same.
+
+- **There is no virtual cable to install.** Frequency makes a microphone called **Frequency** while it is open, with PipeWire or PulseAudio and no administrator rights. It carries only your voice: music and other sounds of the PC stay out of it. The exception is the bass channel of 5.1 surround sound, and only if the PC has no other sound output.
+- **Firewall:** with `ufw` or `firewalld`, the code's screen offers to let the phone in. It opens only UDP port 47800, and only to private networks.
+- **Tray:** closing the window leaves Frequency in the system tray. On a desktop without one, such as GNOME without extensions, closing the window quits; minimise it to keep talking.
+- **This PC's key** is in `~/.local/share/io.github.frequencymic`, in a file that only your user can read. It is not encrypted, so do not share that folder.
+
 Audio is uncompressed (48 kHz, 16-bit, mono) and encrypted with the [Noise](https://noiseprotocol.org/) protocol. It never leaves your local network.
 
 It also removes background noise, typing included, evens your volume and has a voice changer with twelve effects.
 
-Frequency is under the [MIT license](LICENSE). The installer includes **[VB-CABLE](https://www.vb-cable.com)** by VB-Audio Software. VB-CABLE is donationware, all participations are welcome, and it has [its own terms](https://vb-audio.com/Services/licensing.htm).
+Frequency is under the [MIT license](LICENSE). The Windows installer includes **[VB-CABLE](https://www.vb-cable.com)** by VB-Audio Software. VB-CABLE is donationware, all participations are welcome, and it has [its own terms](https://vb-audio.com/Services/licensing.htm).

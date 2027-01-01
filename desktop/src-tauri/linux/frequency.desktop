@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Frequency
+GenericName=Phone microphone
+GenericName[es]=Micrófono del teléfono
+Comment=Use your Android phone as a microphone
+Comment[es]=Usa tu teléfono Android como micrófono
+Exec=frequency
+Icon=frequency
+Terminal=false
+Categories=AudioVideo;Audio;
+Keywords=microphone;phone;voice;micrófono;teléfono;voz;
+StartupWMClass=frequency

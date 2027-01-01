@@ -1,7 +1,7 @@
 import { api, hasBackend, on } from './api.js';
 import { button, toast } from './controls.js';
 import { h, icon, show } from './dom.js';
-import { currentLang, resolveLang, setLang, t } from './i18n.js';
+import { currentLang, resolveLang, setLang, setPlatform, t } from './i18n.js';
 import { HomeView } from './views/home.js';
 import { PairingView } from './views/pairing.js';
 import { SettingsView } from './views/settings.js';
@@ -85,6 +85,7 @@ const app = {
     }
     if (next.status === 'connected') this.lostPhone = null;
     this.state = next;
+    setPlatform(next.platform);
 
     const { theme } = next.settings;
     if (before?.settings.theme !== theme) {
