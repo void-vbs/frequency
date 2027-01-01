@@ -65,12 +65,12 @@ El AppImage necesita permiso para ejecutarse: clic derecho, **Propiedades**, **P
 | Dejé de oír el sonido de la PC | VB-CABLE puede quedar como altavoz predeterminado. Vuelve a elegir tus altavoces en la configuración de sonido. |
 | No aparece Frequency ni CABLE Output | Reinicia la PC. |
 | Un programa dejó de usar el micrófono tras cambiarle el nombre | Vuelve a elegirlo en ese programa. |
-| Se corta la voz | En Ajustes de la PC, elige la opción de conexión más estable. Una red de 5 GHz también ayuda. |
+| Se corta la voz | Actualiza Frequency en la PC y en el teléfono. Usa la red de 5 GHz si tu router la tiene, o apaga el Bluetooth del teléfono: comparte antena con el Wi-Fi de 2,4 GHz. Si sigue, elige la opción más estable en Ajustes de la PC. |
 | Hay ruido de fondo | Activa **Reducir ruido de fondo** en la PC. |
 
 ## Calidad y privacidad
 
-- Audio sin comprimir: 48 kHz, 16 bits, mono.
+- Audio a 48 kHz con [Opus](https://opus-codec.org/) a 128 kbit/s. Usa la tercera parte de la red que el audio sin comprimir, y se corta mucho menos.
 - Corrección de la diferencia entre los relojes del teléfono y la PC, para evitar cortes con el tiempo.
 - Supresión de ruido con una red neuronal (DeepFilterNet3), que quita también el teclado. Se procesa en tu PC.
 - Sonido de estudio: iguala tu volumen, quita graves molestos y da claridad.
@@ -103,7 +103,7 @@ Frequency usa la [licencia MIT](LICENSE).
 
 El instalador para Windows incluye **[VB-CABLE](https://www.vb-cable.com)**, de VB-Audio Software. VB-CABLE es *donationware* y todas las contribuciones son bienvenidas. No forma parte del código de Frequency ni de su licencia, y su nombre sigue visible en el micrófono. Para usarlo en empresas o instituciones, consulta [sus condiciones](https://vb-audio.com/Services/licensing.htm).
 
-La tipografía es Archivo, con licencia [OFL](design/fonts/OFL.txt).
+La tipografía es Archivo, con licencia [OFL](design/fonts/OFL.txt). El códec es [Opus](https://opus-codec.org/license/), de Xiph.Org y otros, con licencia BSD.
 
 ---
 
@@ -129,7 +129,7 @@ Download a file from the [Linux version](../../releases/tag/v0.4.0), for 64-bit 
 - **Tray:** closing the window leaves Frequency in the system tray. On a desktop without one, such as GNOME without extensions, closing the window quits; minimise it to keep talking.
 - **This PC's key** is in `~/.local/share/io.github.frequencymic`, in a file that only your user can read. It is not encrypted, so do not share that folder.
 
-Audio is uncompressed (48 kHz, 16-bit, mono) and encrypted with the [Noise](https://noiseprotocol.org/) protocol. It never leaves your local network.
+Audio is 48 kHz [Opus](https://opus-codec.org/) at 128 kbit/s, encrypted with the [Noise](https://noiseprotocol.org/) protocol. It never leaves your local network.
 
 It also removes background noise, typing included, evens your volume and has a voice changer with twelve effects.
 
