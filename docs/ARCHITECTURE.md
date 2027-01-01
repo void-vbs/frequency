@@ -61,6 +61,8 @@ nothing is lost. The protocol is the same, so either side can be older.
   takes over if the network uses more than half of a core.
 - `audio/polish.rs`: high-pass at 75 Hz, a leveller towards -20 dBFS that only
   learns from speech, a soft 3:1 compressor and a light equaliser. No delay.
+  After a pause of 400 ms everything is 15 dB lower until a sound holds for 30 ms.
+  Otherwise, what lifts a quiet voice lifts a knock or a click just as much.
 
 ### Voice changer
 
