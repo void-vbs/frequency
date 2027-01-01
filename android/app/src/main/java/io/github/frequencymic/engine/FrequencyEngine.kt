@@ -16,6 +16,9 @@ data class EngineState(
     val pcName: String? = null,
     val muted: Boolean = false,
     val rttMs: Int? = null,
+    /** Sound that the computer had to make up, in percent. Null when it does not tell. */
+    val lossPct: Float? = null,
+    val weakSignal: Boolean = false,
     val pcs: List<PairedPc> = emptyList(),
     val micMode: MicMode = MicMode.Natural,
     val rawSupported: Boolean = false,

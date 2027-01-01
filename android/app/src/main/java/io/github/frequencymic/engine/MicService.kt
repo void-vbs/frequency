@@ -44,6 +44,10 @@ class MicService : Service() {
     @Volatile
     private var session: Session? = null
     private var shown: List<Any?>? = null
+
+    /** In dBm. Android tells it with the network's other properties, without a scan. */
+    @Volatile
+    private var signal = UNKNOWN_SIGNAL
     private var lastStart = 0
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -217,8 +221,11 @@ class MicService : Service() {
                 val event = NativeBridge.nextEvent(handle, 500)
                 if (!current) return
                 if (event != null) handle(JSONObject(event))
+                NativeBridge.setSignal(handle, signal)
                 val rtt = NativeBridge.rttMs(handle).takeIf { it >= 0 && connected }
-                engine.state.update { if (!current) it else it.copy(rttMs = rtt) }
+                val loss = NativeBridge.lossPct(handle).takeIf { it >= 0 && connected }
+                val weak = signal != UNKNOWN_SIGNAL && signal < WEAK_SIGNAL
+                engine.state.update { if (!current) it else it.copy(rttMs = rtt, lossPct = loss, weakSignal = weak) }
                 if (current) updateNotification()
             }
         }
@@ -262,6 +269,10 @@ class MicService : Service() {
 
         override fun onAvailable(network: Network) = use(network)
 
+        override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+            if (Build.VERSION.SDK_INT >= 29 && network == used) signal = capabilities.signalStrength
+        }
+
         /** When changing networks, the old one is lost after the new one is in use. */
         override fun onLost(network: Network) {
             if (network == used) use(null)
@@ -270,6 +281,7 @@ class MicService : Service() {
         /** Wi-Fi even when Android prefers mobile data, as it does without internet. */
         private fun use(network: Network?) {
             used = network
+            signal = UNKNOWN_SIGNAL
             getSystemService(ConnectivityManager::class.java).bindProcessToNetwork(network)
             session?.let { NativeBridge.networkChanged(it.handle) }
         }
@@ -285,7 +297,12 @@ class MicService : Service() {
         true
     }
 
-    @Suppress("DEPRECATION") // Still what keeps Wi-Fi awake with the screen off before Android 14.
+    /**
+     * The low latency lock only works with the app on screen. The other one also works with the
+     * screen off, but from Android 14 on it may count as a low latency one. Then what keeps Wi-Fi
+     * awake is the sound itself, a packet every 10 ms.
+     */
+    @Suppress("DEPRECATION")
     private fun holdLocks() {
         if (wakeLock != null) return
         wakeLock = getSystemService(PowerManager::class.java)
@@ -357,6 +374,12 @@ class MicService : Service() {
         /** Bottom of the meter, in dBFS. */
         private const val RANGE = 54f
         private const val SILENCE = -100f
+
+        /** Same as NetworkCapabilities.SIGNAL_STRENGTH_UNSPECIFIED, which is newer than our oldest Android. */
+        private const val UNKNOWN_SIGNAL = Int.MIN_VALUE
+
+        /** The same limit as in the computer's app. */
+        private const val WEAK_SIGNAL = -72
         private val LOCAL = listOf("wlan", "swlan", "ap", "softap", "eth", "rndis", "usb", "bt-pan", "ncm")
 
         /** Both run in the same process. */

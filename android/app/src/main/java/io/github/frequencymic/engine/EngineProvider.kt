@@ -63,7 +63,7 @@ internal class Engine(private val context: Context) : FrequencyEngine {
     private fun begin(goal: Goal, name: String) {
         if (!mayRecord()) return fail(EngineError.MicDenied)
         this.goal = goal
-        state.update { it.copy(status = ConnStatus.Connecting, error = null, pcName = name, muted = false, rttMs = null) }
+        state.update { it.copy(status = ConnStatus.Connecting, error = null, pcName = name, muted = false, rttMs = null, lossPct = null) }
         try {
             ContextCompat.startForegroundService(context, MicService.intent(context, MicService.START))
         } catch (_: IllegalStateException) {
@@ -75,7 +75,7 @@ internal class Engine(private val context: Context) : FrequencyEngine {
     override fun disconnect() {
         goal = null
         level.value = 0f
-        state.update { it.copy(status = ConnStatus.Idle, error = null, pcName = null, muted = false, rttMs = null) }
+        state.update { it.copy(status = ConnStatus.Idle, error = null, pcName = null, muted = false, rttMs = null, lossPct = null) }
         MicService.running?.finish()
     }
 
@@ -101,7 +101,7 @@ internal class Engine(private val context: Context) : FrequencyEngine {
     fun fail(error: EngineError) {
         goal = null
         level.value = 0f
-        state.update { it.copy(status = ConnStatus.Error, error = error, rttMs = null) }
+        state.update { it.copy(status = ConnStatus.Error, error = error, rttMs = null, lossPct = null) }
     }
 
     fun savePcs(pcs: List<SavedPc>) {

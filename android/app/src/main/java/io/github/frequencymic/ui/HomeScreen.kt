@@ -351,10 +351,13 @@ private fun Below(state: EngineState, actions: HomeActions) {
             Panel {
                 Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 12.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
                     val rtt = state.rttMs
+                    val loss = state.lossPct ?: 0f
                     val (text, tint, icon) = when {
                         rtt == null -> Triple(R.string.quality_measuring, palette.textMuted, R.drawable.ic_wifi)
-                        rtt < 40 -> Triple(R.string.quality_good, palette.ok, R.drawable.ic_wifi)
-                        rtt < 120 -> Triple(R.string.quality_fair, palette.warn, R.drawable.ic_wifi)
+                        rtt < 40 && loss <= 1f -> Triple(R.string.quality_good, palette.ok, R.drawable.ic_wifi)
+                        // Going closer to the router only helps when the signal is the problem.
+                        state.weakSignal -> Triple(R.string.quality_weak, palette.warn, R.drawable.ic_alert)
+                        rtt < 120 && loss <= 5f -> Triple(R.string.quality_fair, palette.warn, R.drawable.ic_wifi)
                         else -> Triple(R.string.quality_poor, palette.warn, R.drawable.ic_alert)
                     }
                     Icon(painterResource(icon), null, tint = tint)

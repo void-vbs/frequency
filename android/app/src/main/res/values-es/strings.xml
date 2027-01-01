@@ -55,7 +55,8 @@
     <string name="disconnect">Desconectar</string>
     <string name="quality_good">Conexión buena</string>
     <string name="quality_fair">Conexión aceptable</string>
-    <string name="quality_poor">Conexión débil. Acércate al router</string>
+    <string name="quality_poor">Conexión inestable. La red se traba por momentos</string>
+    <string name="quality_weak">Señal débil. Acércate al router</string>
     <string name="quality_measuring">Midiendo la conexión</string>
     <string name="screen_off">Puedes apagar la pantalla, el micrófono sigue funcionando.</string>
     <string name="mode_title">Cómo suena el micrófono</string>
